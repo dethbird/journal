@@ -5,7 +5,7 @@ module.exports = {
       script: 'src/web/server.js',
       // Update cwd to your installation path, or run pm2 from the project root
       // e.g. cwd: '/home/youruser/journal'
-      cwd: '/home/code/journal',
+      cwd: '/home/dethbird/journal.dethbird.com',
       exec_mode: 'fork',
       instances: 1,
       autorestart: true,
