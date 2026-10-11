@@ -219,6 +219,31 @@ iframe.journal-video-embed {
   display: inline-block;
 }
 
+.dashboard-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.5rem;
+  margin-left: -0.75rem;
+  margin-right: -0.75rem;
+}
+
+.dashboard-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dashboard-item {
+  padding: 0.75rem;
+}
+
+.dashboard-order-1 { order: 1; }
+.dashboard-order-2 { order: 2; }
+.dashboard-order-3 { order: 3; }
+.dashboard-order-4 { order: 4; }
+.dashboard-order-5 { order: 5; }
+.dashboard-order-6 { order: 6; }
+
 /* Reduce horizontal padding on mobile devices */
 @media (max-width: 768px) {
   .hero-body {
@@ -258,5 +283,23 @@ iframe.journal-video-embed {
   /* Add extra spacing between weather and menu icons on mobile */
   .columns.is-multiline > .column:nth-child(3) {
     padding-top: 1.5rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  .dashboard-columns {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .dashboard-stack {
+    display: contents;
+  }
+
+  .dashboard-item {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
   }
 }

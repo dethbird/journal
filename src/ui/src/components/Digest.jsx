@@ -53,7 +53,7 @@ const cToF = (c) => {
 };
 
 // Animated wrapper for digest sections
-const AnimatedSection = ({ children, delay = 0 }) => {
+const AnimatedSection = ({ children, delay = 0, className = '', style }) => {
   const sectionRef = useRef(null);
 
   useEffect(() => {
@@ -80,7 +80,7 @@ const AnimatedSection = ({ children, delay = 0 }) => {
     };
   }, [delay]);
 
-  return <div ref={sectionRef}>{children}</div>;
+  return <div ref={sectionRef} className={className} style={style}>{children}</div>;
 };
 
 const GithubSection = ({ section, inCard = false }) => {
@@ -716,7 +716,7 @@ const GamingSection = ({ section, inCard = false }) => {
   );
 };
 
-const JournalSection = ({ logs, goals, onToggleGoal }) => {
+const JournalSection = ({ logs }) => {
   const formatLogTime = (iso) => {
     if (!iso) return '';
     try {
@@ -727,68 +727,64 @@ const JournalSection = ({ logs, goals, onToggleGoal }) => {
   };
 
   return (
-    <div className="columns is-multiline">
-      <div className="column is-12-mobile is-6-desktop">
-        <div className="box">
-          <p className="title is-5">
-            <img src={journalIcon} alt="Journal" className="section-icon" />
-            Journal
-            <a 
-              href="/archive/journal" 
-              onClick={(e) => { e.preventDefault(); window.history.pushState({}, '', '/archive/journal'); window.dispatchEvent(new PopStateEvent('popstate')); }}
-              className="is-pulled-right is-size-7 has-text-grey"
-              style={{ lineHeight: '2' }}
-            >
-              Archive →
-            </a>
-          </p>
-          {logs && logs.length > 0 ? (
-            <div className="journal-logs">
-              {logs.map((log) => (
-                <div key={log.id} className="mb-3">
-                  <p className="is-size-7 has-text-grey mb-1">{formatLogTime(log.createdAt)}</p>
-                  <div className="journal-entry content" dangerouslySetInnerHTML={{ __html: marked(processMediaEmbeds(log.content || '')) }} />
-                </div>
-              ))}
+    <div className="box">
+      <p className="title is-5">
+        <img src={journalIcon} alt="Journal" className="section-icon" />
+        Journal
+        <a
+          href="/archive/journal"
+          onClick={(e) => { e.preventDefault(); window.history.pushState({}, '', '/archive/journal'); window.dispatchEvent(new PopStateEvent('popstate')); }}
+          className="is-pulled-right is-size-7 has-text-grey"
+          style={{ lineHeight: '2' }}
+        >
+          Archive →
+        </a>
+      </p>
+      {logs && logs.length > 0 ? (
+        <div className="journal-logs">
+          {logs.map((log) => (
+            <div key={log.id} className="mb-3">
+              <p className="is-size-7 has-text-grey mb-1">{formatLogTime(log.createdAt)}</p>
+              <div className="journal-entry content" dangerouslySetInnerHTML={{ __html: marked(processMediaEmbeds(log.content || '')) }} />
             </div>
-          ) : (
-            <p className="has-text-grey">No journal entries for today</p>
-          )}
+          ))}
         </div>
-      </div>
-
-      <div className="column is-12-mobile is-6-desktop">
-        <div className="box">
-          <p className="title is-5">
-            <img src={goalsIcon} alt="Goals" className="section-icon" />
-            Goals
-          </p>
-          {goals && goals.length > 0 ? (
-            <div className="goals-list">
-              {goals.map((goal) => (
-                <div key={goal.id} className="is-flex is-align-items-center mb-2">
-                  <label className="checkbox is-flex is-align-items-center">
-                    <input
-                      type="checkbox"
-                      checked={goal.completed}
-                      onChange={() => onToggleGoal && onToggleGoal(goal.id, goal.completed)}
-                      className="mr-2"
-                    />
-                    <span className={goal.completed ? 'has-text-grey-light' : ''} style={goal.completed ? { textDecoration: 'line-through' } : {}}>
-                      {goal.text}
-                    </span>
-                  </label>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="has-text-grey">No goals added for today</p>
-          )}
-        </div>
-      </div>
+      ) : (
+        <p className="has-text-grey">No journal entries for today</p>
+      )}
     </div>
   );
 };
+
+const GoalsSection = ({ goals, onToggleGoal }) => (
+  <div className="box">
+    <p className="title is-5">
+      <img src={goalsIcon} alt="Goals" className="section-icon" />
+      Goals
+    </p>
+    {goals && goals.length > 0 ? (
+      <div className="goals-list">
+        {goals.map((goal) => (
+          <div key={goal.id} className="is-flex is-align-items-center mb-2">
+            <label className="checkbox is-flex is-align-items-center">
+              <input
+                type="checkbox"
+                checked={goal.completed}
+                onChange={() => onToggleGoal && onToggleGoal(goal.id, goal.completed)}
+                className="mr-2"
+              />
+              <span className={goal.completed ? 'has-text-grey-light' : ''} style={goal.completed ? { textDecoration: 'line-through' } : {}}>
+                {goal.text}
+              </span>
+            </label>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <p className="has-text-grey">No goals added for today</p>
+    )}
+  </div>
+);
 
 export default function Digest({ offsetDays = 0, onWeather }) {
   const [state, setState] = useState({ loading: true, error: null, vm: null });
@@ -1005,10 +1001,18 @@ export default function Digest({ offsetDays = 0, onWeather }) {
 
   return (
     <div key={offsetDays}>
-      {/* Journal entry at the top if present */}
-      <AnimatedSection delay={0}>
-        <JournalSection logs={logs} goals={goals} onToggleGoal={handleToggleGoal} />
-      </AnimatedSection>
+      <div className="dashboard-columns dashboard-top">
+        <div className="dashboard-stack">
+          <AnimatedSection delay={0} className="dashboard-item dashboard-order-1">
+            <JournalSection logs={logs} />
+          </AnimatedSection>
+        </div>
+        <div className="dashboard-stack">
+          <AnimatedSection delay={0} className="dashboard-item dashboard-order-2">
+            <GoalsSection goals={goals} onToggleGoal={handleToggleGoal} />
+          </AnimatedSection>
+        </div>
+      </div>
       
       {/* removed Digest header box; weather is lifted to App */}
       {!isFuture && !vm.sections?.length && logs.length === 0 && goals.length === 0 && (
@@ -1029,116 +1033,71 @@ export default function Digest({ offsetDays = 0, onWeather }) {
           const timeline = vm.sections?.find((s) => s.kind === 'timeline') ?? null;
           const finance = vm.sections?.find((s) => s.kind === 'finance') ?? null;
 
-          let delayCounter = 0.1;
-
           return (
-            <>
-              <AnimatedSection delay={delayCounter}>
-                <div style={dimmedStyle} className="columns is-multiline">
-                  <div className="column is-12-mobile is-6-desktop">
-                    {github ? (
-                      <GithubSection section={github} />
-                    ) : (
-                      <div className="box">
-                        <p className="title is-5">
-                          <img src={githubIcon} alt="GitHub" className="section-icon" />
-                          GitHub
-                        </p>
-                        <p className="has-text-grey">No GitHub activity</p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="column is-12-mobile is-6-desktop">
-                    {trello ? (
-                      <TrelloSection section={trello} />
-                    ) : (
-                      <div className="box">
-                        <p className="title is-5">
-                          <img src={trelloIcon} alt="Trello" className="section-icon" />
-                          Trello
-                        </p>
-                        <p className="has-text-grey">No Trello activity</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </AnimatedSection>
-
-              <AnimatedSection delay={delayCounter + 0.1}>
-                <div style={dimmedStyle} className="columns is-multiline">
-                  <div className="column is-12-mobile is-6-desktop">
-                    {bookmarks ? (
-                      <BookmarkSection section={bookmarks} onDeleteBookmark={handleDeleteBookmark} />
-                    ) : (
-                      <div className="box">
-                        <p className="title is-5">
-                          <img src={bookmarksIcon} alt="Bookmarks" className="section-icon" />
-                          Bookmarks
-                        </p>
-                        <p className="has-text-grey">No bookmarks saved</p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="column is-12-mobile is-6-desktop">
-                    {music ? (
-                      <MusicSection section={music} />
-                    ) : (
-                      <div className="box">
-                        <p className="title is-5">
-                          <img src={spotifyIcon} alt="Spotify" className="section-icon" />
-                          Spotify
-                        </p>
-                        <p className="has-text-grey">No play activity</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </AnimatedSection>
-
-              <AnimatedSection delay={delayCounter + 0.2}>
-                <div style={dimmedStyle} className="columns is-multiline">
-                  <div className="column is-12-mobile is-6-desktop">
-                    {gaming ? (
-                      <GamingSection section={gaming} />
-                    ) : (
-                      <div className="box">
-                        <p className="title is-5">
-                          <img src={steamIcon} alt="Steam" className="section-icon" />
-                          Steam
-                        </p>
-                        <p className="has-text-grey">No gaming activity</p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="column is-12-mobile is-6-desktop">
-                    {timeline ? (
-                      <TimelineSection section={timeline} />
-                    ) : (
-                      <div className="box">
-                        <p className="title is-5">
-                          <img src={timelineIcon} alt="Timeline" className="section-icon" />
-                          Timeline
-                        </p>
-                        <p className="has-text-grey">No timeline events</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </AnimatedSection>
-
-              {/* Finance Sources - one section per source */}
-              {finance?.sources?.length > 0 && (
-                <AnimatedSection delay={delayCounter + 0.3}>
-                  <div style={dimmedStyle} className="columns is-multiline">
-                    {finance.sources.map((source, idx) => (
-                      <div key={source.sourceId || idx} className="column is-12-mobile is-6-desktop">
-                        <FinanceSection source={source} />
-                      </div>
-                    ))}
-                  </div>
+            <div className="dashboard-columns dashboard-activity" style={dimmedStyle}>
+              <div className="dashboard-stack">
+                <AnimatedSection delay={0.1} className="dashboard-item dashboard-order-1">
+                  {github ? <GithubSection section={github} /> : (
+                    <div className="box">
+                      <p className="title is-5"><img src={githubIcon} alt="GitHub" className="section-icon" />GitHub</p>
+                      <p className="has-text-grey">No GitHub activity</p>
+                    </div>
+                  )}
                 </AnimatedSection>
-              )}
-            </>
+                <AnimatedSection delay={0.2} className="dashboard-item dashboard-order-3">
+                  {bookmarks ? <BookmarkSection section={bookmarks} onDeleteBookmark={handleDeleteBookmark} /> : (
+                    <div className="box">
+                      <p className="title is-5"><img src={bookmarksIcon} alt="Bookmarks" className="section-icon" />Bookmarks</p>
+                      <p className="has-text-grey">No bookmarks saved</p>
+                    </div>
+                  )}
+                </AnimatedSection>
+                <AnimatedSection delay={0.3} className="dashboard-item dashboard-order-5">
+                  {gaming ? <GamingSection section={gaming} /> : (
+                    <div className="box">
+                      <p className="title is-5"><img src={steamIcon} alt="Steam" className="section-icon" />Steam</p>
+                      <p className="has-text-grey">No gaming activity</p>
+                    </div>
+                  )}
+                </AnimatedSection>
+                {finance?.sources?.map((source, idx) => idx % 2 === 0 && (
+                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ order: 7 + idx }}>
+                    <FinanceSection source={source} />
+                  </AnimatedSection>
+                ))}
+              </div>
+              <div className="dashboard-stack">
+                <AnimatedSection delay={0.1} className="dashboard-item dashboard-order-2">
+                  {trello ? <TrelloSection section={trello} /> : (
+                    <div className="box">
+                      <p className="title is-5"><img src={trelloIcon} alt="Trello" className="section-icon" />Trello</p>
+                      <p className="has-text-grey">No Trello activity</p>
+                    </div>
+                  )}
+                </AnimatedSection>
+                <AnimatedSection delay={0.2} className="dashboard-item dashboard-order-4">
+                  {music ? <MusicSection section={music} /> : (
+                    <div className="box">
+                      <p className="title is-5"><img src={spotifyIcon} alt="Spotify" className="section-icon" />Spotify</p>
+                      <p className="has-text-grey">No play activity</p>
+                    </div>
+                  )}
+                </AnimatedSection>
+                <AnimatedSection delay={0.3} className="dashboard-item dashboard-order-6">
+                  {timeline ? <TimelineSection section={timeline} /> : (
+                    <div className="box">
+                      <p className="title is-5"><img src={timelineIcon} alt="Timeline" className="section-icon" />Timeline</p>
+                      <p className="has-text-grey">No timeline events</p>
+                    </div>
+                  )}
+                </AnimatedSection>
+                {finance?.sources?.map((source, idx) => idx % 2 === 1 && (
+                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ order: 7 + idx }}>
+                    <FinanceSection source={source} />
+                  </AnimatedSection>
+                ))}
+              </div>
+            </div>
           );
         })()
       }
