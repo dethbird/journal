@@ -1001,19 +1001,6 @@ export default function Digest({ offsetDays = 0, onWeather }) {
 
   return (
     <div key={offsetDays}>
-      <div className="dashboard-columns dashboard-top">
-        <div className="dashboard-stack">
-          <AnimatedSection delay={0} className="dashboard-item dashboard-order-1">
-            <JournalSection logs={logs} />
-          </AnimatedSection>
-        </div>
-        <div className="dashboard-stack">
-          <AnimatedSection delay={0} className="dashboard-item dashboard-order-2">
-            <GoalsSection goals={goals} onToggleGoal={handleToggleGoal} />
-          </AnimatedSection>
-        </div>
-      </div>
-      
       {/* removed Digest header box; weather is lifted to App */}
       {!isFuture && !vm.sections?.length && logs.length === 0 && goals.length === 0 && (
         <AnimatedSection delay={0.1}>
@@ -1034,9 +1021,12 @@ export default function Digest({ offsetDays = 0, onWeather }) {
           const finance = vm.sections?.find((s) => s.kind === 'finance') ?? null;
 
           return (
-            <div className="dashboard-columns dashboard-activity" style={dimmedStyle}>
+            <div className="dashboard-columns">
               <div className="dashboard-stack">
-                <AnimatedSection delay={0.1} className="dashboard-item dashboard-order-1">
+                <AnimatedSection delay={0} className="dashboard-item dashboard-order-1">
+                  <JournalSection logs={logs} />
+                </AnimatedSection>
+                <AnimatedSection delay={0.1} className="dashboard-item dashboard-order-3" style={dimmedStyle}>
                   {github ? <GithubSection section={github} /> : (
                     <div className="box">
                       <p className="title is-5"><img src={githubIcon} alt="GitHub" className="section-icon" />GitHub</p>
@@ -1044,7 +1034,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                     </div>
                   )}
                 </AnimatedSection>
-                <AnimatedSection delay={0.2} className="dashboard-item dashboard-order-3">
+                <AnimatedSection delay={0.2} className="dashboard-item dashboard-order-5" style={dimmedStyle}>
                   {bookmarks ? <BookmarkSection section={bookmarks} onDeleteBookmark={handleDeleteBookmark} /> : (
                     <div className="box">
                       <p className="title is-5"><img src={bookmarksIcon} alt="Bookmarks" className="section-icon" />Bookmarks</p>
@@ -1052,7 +1042,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                     </div>
                   )}
                 </AnimatedSection>
-                <AnimatedSection delay={0.3} className="dashboard-item dashboard-order-5">
+                <AnimatedSection delay={0.3} className="dashboard-item dashboard-order-7" style={dimmedStyle}>
                   {gaming ? <GamingSection section={gaming} /> : (
                     <div className="box">
                       <p className="title is-5"><img src={steamIcon} alt="Steam" className="section-icon" />Steam</p>
@@ -1061,13 +1051,16 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                   )}
                 </AnimatedSection>
                 {finance?.sources?.map((source, idx) => idx % 2 === 0 && (
-                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ order: 7 + idx }}>
+                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ ...dimmedStyle, '--dashboard-mobile-order': 9 + idx }}>
                     <FinanceSection source={source} />
                   </AnimatedSection>
                 ))}
               </div>
               <div className="dashboard-stack">
-                <AnimatedSection delay={0.1} className="dashboard-item dashboard-order-2">
+                <AnimatedSection delay={0} className="dashboard-item dashboard-order-2">
+                  <GoalsSection goals={goals} onToggleGoal={handleToggleGoal} />
+                </AnimatedSection>
+                <AnimatedSection delay={0.1} className="dashboard-item dashboard-order-4" style={dimmedStyle}>
                   {trello ? <TrelloSection section={trello} /> : (
                     <div className="box">
                       <p className="title is-5"><img src={trelloIcon} alt="Trello" className="section-icon" />Trello</p>
@@ -1075,7 +1068,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                     </div>
                   )}
                 </AnimatedSection>
-                <AnimatedSection delay={0.2} className="dashboard-item dashboard-order-4">
+                <AnimatedSection delay={0.2} className="dashboard-item dashboard-order-6" style={dimmedStyle}>
                   {music ? <MusicSection section={music} /> : (
                     <div className="box">
                       <p className="title is-5"><img src={spotifyIcon} alt="Spotify" className="section-icon" />Spotify</p>
@@ -1083,7 +1076,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                     </div>
                   )}
                 </AnimatedSection>
-                <AnimatedSection delay={0.3} className="dashboard-item dashboard-order-6">
+                <AnimatedSection delay={0.3} className="dashboard-item dashboard-order-8" style={dimmedStyle}>
                   {timeline ? <TimelineSection section={timeline} /> : (
                     <div className="box">
                       <p className="title is-5"><img src={timelineIcon} alt="Timeline" className="section-icon" />Timeline</p>
@@ -1092,7 +1085,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                   )}
                 </AnimatedSection>
                 {finance?.sources?.map((source, idx) => idx % 2 === 1 && (
-                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ order: 7 + idx }}>
+                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ ...dimmedStyle, '--dashboard-mobile-order': 9 + idx }}>
                     <FinanceSection source={source} />
                   </AnimatedSection>
                 ))}
