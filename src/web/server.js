@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyOauth2 from '@fastify/oauth2';
@@ -8,7 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import nodemailer from 'nodemailer';
-import { spawn } from 'node:child_process';
+import { registerTimelineRoutes, assertSameOrigin } from './timelineRoutes.js';
+import { withCollectorLock, CollectorBusyError } from '../lib/collectorLock.js';
+import { startCollectorWorker } from '../collector/startWorker.js';
 
 import prisma from '../lib/prismaClient.js';
 import buildDigestViewModel from '../digest/viewModel.js';
@@ -181,16 +184,6 @@ const serializeEmailBookmarkSettings = (settings) => {
     processedMailbox: settings.processedMailbox,
     username: settings.username,
     passwordPresent: !!settings.password,
-  };
-};
-
-const serializeGoogleTimelineSettings = (settings) => {
-  if (!settings) return null;
-  return {
-    driveFolderId: settings.driveFolderId || null,
-    driveFileName: settings.driveFileName || 'Timeline.json',
-    enabled: settings.enabled,
-    lastSyncedAt: settings.lastSyncedAt,
   };
 };
 
@@ -1598,64 +1591,7 @@ app.get('/api/google/client-id', async (request, reply) => {
   return { clientId: googleConfig.clientId };
 });
 
-app.get('/api/google-timeline/settings', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const account = await prisma.connectedAccount.findFirst({
-    where: { userId: user.id, provider: 'google' },
-    include: { googleDriveSources: true },
-  });
-
-  if (!account) {
-    return reply.status(400).send({ error: 'Google is not connected' });
-  }
-
-  // Return the first (primary) drive source for backward compatibility
-  const primarySource = account.googleDriveSources?.[0];
-  const settings = serializeGoogleTimelineSettings(primarySource) || { driveFolderId: null, driveFileName: 'Timeline.json' };
-  return { settings };
-});
-
-app.post('/api/google-timeline/settings', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const { driveFolderId, driveFileName } = request.body || {};
-  if (!driveFolderId) {
-    return reply.status(400).send({ error: 'driveFolderId is required (use Google Picker to select a folder)' });
-  }
-
-  const account = await prisma.connectedAccount.findFirst({
-    where: { userId: user.id, provider: 'google' },
-    include: { googleDriveSources: true },
-  });
-
-  if (!account) {
-    return reply.status(400).send({ error: 'Google is not connected' });
-  }
-
-  // Update existing primary source or create new one
-  const primarySource = account.googleDriveSources?.[0];
-  let settings;
-  
-  if (primarySource) {
-    settings = await prisma.googleDriveSource.update({
-      where: { id: primarySource.id },
-      data: { driveFolderId, driveFileName: driveFileName || 'Timeline.json' },
-    });
-  } else {
-    settings = await prisma.googleDriveSource.create({
-      data: {
-        connectedAccountId: account.id,
-        driveFolderId,
-        driveFileName: driveFileName || 'Timeline.json',
-      },
-    });
-  }
-
-  return { settings: serializeGoogleTimelineSettings(settings) };
-});
+await registerTimelineRoutes(app, { db: prisma, getSessionUser });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Finance Sources API
@@ -2336,95 +2272,11 @@ app.get('/api/collector/status', async (request, reply) => {
 app.post('/api/collector/start', async (request, reply) => {
   const user = await getSessionUser(request);
   if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  // Check if already running
-  const existingRun = await prisma.collectorRun.findFirst({
-    where: {
-      userId: user.id,
-      status: 'running'
-    }
-  });
-
-  if (existingRun) {
-    return reply.status(409).send({ error: 'Collector is already running' });
-  }
-
-  // Create new run record
-  const run = await prisma.collectorRun.create({
-    data: {
-      userId: user.id,
-      status: 'running',
-      triggerType: 'manual'
-    }
-  });
-
+  assertSameOrigin(request);
   try {
-    // Spawn collector process
-    const collectorPath = path.join(__dirname, '..', 'collector', 'run.js');
-    const child = spawn('node', [collectorPath], {
-      stdio: 'pipe',
-      detached: true,
-      env: { ...process.env, USER_ID: user.id }
-    });
-
-    // Update run with PID
-    await prisma.collectorRun.update({
-      where: { id: run.id },
-      data: { pid: child.pid }
-    });
-
-    // Set up handlers for process completion
-    child.on('exit', async (code) => {
-      try {
-        const finalStatus = code === 0 ? 'completed' : 'failed';
-        const errorMsg = code !== 0 ? `Process exited with code ${code}` : null;
-        
-        // Count events created during this run (rough estimate)
-        const eventCount = await prisma.event.count({
-          where: {
-            userId: user.id,
-            createdAt: {
-              gte: run.startedAt
-            }
-          }
-        });
-
-        await prisma.collectorRun.update({
-          where: { id: run.id },
-          data: {
-            status: finalStatus,
-            finishedAt: new Date(),
-            eventCount,
-            error: errorMsg,
-            pid: null
-          }
-        });
-      } catch (err) {
-        console.error('Failed to update collector run on exit:', err);
-      }
-    });
-
-    // Detach so parent process doesn't wait
-    child.unref();
-
-    return {
-      runId: run.id,
-      pid: child.pid,
-      status: 'started'
-    };
-  } catch (err) {
-    // Mark run as failed
-    await prisma.collectorRun.update({
-      where: { id: run.id },
-      data: {
-        status: 'failed',
-        finishedAt: new Date(),
-        error: err.message
-      }
-    });
-
-    request.log.error(err, 'Failed to start collector');
-    return reply.status(500).send({ error: 'Failed to start collector' });
+    return await withCollectorLock(user.id, () => startCollectorWorker(user.id));
+  } catch (error) {
+    return reply.status(error instanceof CollectorBusyError ? 409 : 500).send({ error: error instanceof CollectorBusyError ? error.message : 'Failed to start collection' });
   }
 });
 
@@ -2434,6 +2286,7 @@ app.post('/api/collector/start', async (request, reply) => {
 app.post('/api/collector/cancel', async (request, reply) => {
   const user = await getSessionUser(request);
   if (!user) return reply.status(401).send({ error: 'Not authenticated' });
+  assertSameOrigin(request);
 
   const runningCollector = await prisma.collectorRun.findFirst({
     where: {
@@ -2451,14 +2304,6 @@ app.post('/api/collector/cancel', async (request, reply) => {
       // Try to kill the process gracefully
       process.kill(runningCollector.pid, 'SIGTERM');
       
-      // Wait a bit then force kill if needed
-      setTimeout(() => {
-        try {
-          process.kill(runningCollector.pid, 'SIGKILL');
-        } catch (err) {
-          // Process may have already died
-        }
-      }, 5000);
     } catch (err) {
       // Process may have already died
     }

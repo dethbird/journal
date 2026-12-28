@@ -8,7 +8,7 @@
 ![Vite](https://img.shields.io/badge/vite-built-yellowgreen)
 ![PM2](https://img.shields.io/badge/pm2-managed-2ea44f)
 
-Lightweight personal journal, timeline ingestors, and daily digest renderer. Stores a journal entry per day (content + frontmatter metadata) and supports collectors (Google Drive timeline JSON, IMAP email ingest, Spotify/github sources).
+Lightweight personal journal, timeline ingestors, and daily digest renderer. Stores a journal entry per day (content + frontmatter metadata) and supports collectors (private R2 Timeline uploads, IMAP email ingest, Spotify/github sources).
 
 ## Requirements
 
@@ -62,7 +62,7 @@ Create a `.env` at the project root with the values needed by the app. Example v
 DATABASE_URL=postgresql://user:pass@localhost:5432/journal_dev
 SESSION_SECRET=replace-with-random-string
 
-# Google OAuth (for Drive timeline ingest)
+# Google OAuth (for login and Finance Drive imports)
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 GOOGLE_REFRESH_TOKEN=...  # optional if using a long-lived token
@@ -96,7 +96,7 @@ PORT=4001
 DIGEST_RANGE_HOURS=24
 ```
 
-Note: Some integration settings (e.g. Drive folder id, timeline filename, collector toggles) are stored in the application's settings UI or in account-specific settings; see the web app for per-account configuration.
+Note: Some integration settings (e.g. Finance Drive folder IDs and collector toggles) are stored in the application's settings UI or in account-specific settings; see the web app for per-account configuration.
 
 5. Build and run the UI and server
 
@@ -290,11 +290,15 @@ node scripts/send-digest-email.js
    - Configure the email ingest source to mark messages as processed (MOVE/DELETE/MARK_SEEN) according to your preference.
    - Connect via Settings UI to configure per-account email bookmark settings.
 
-### Google Drive (Timeline JSON)
-   - The timeline collector looks for the most recent file with a configured filename (default `Timeline.json`) inside a selected Drive folder.
-   - Provide OAuth credentials (client id/secret) and a refresh token or service account credentials with Drive access.
-   - Use the UI Picker (in the web app) to select the Drive folder — the app will store the folder id in account settings.
-   - Timeline filename: Default filename is `Timeline.json`. The UI/account settings allow changing that filename per account.
+### Google Timeline (private R2 uploads)
+
+1. Create a private R2 bucket with no public development URL or custom domain.
+2. Set `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` in `.env`. The access key needs read/write access to this bucket.
+3. For an existing installation, follow [Timeline R2 deployment](docs/TIMELINE_R2_MIGRATION.md#deployment) to back up and migrate the database before starting the new code.
+4. Open the pencil / Journal screen and use **Timeline upload**. A successful upload replaces `timeline/<userId>/timeline.json` and automatically imports it for that user.
+5. Check progress in that section. A failed import can be retried without uploading again. The default maximum file size is 100 MiB (`TIMELINE_UPLOAD_MAX_BYTES`).
+
+Timeline uploads do not require Google OAuth. Finance retains its Google Drive connection. Previously imported Timeline events remain visible, and reuploads skip duplicate events. See [the migration document](docs/TIMELINE_R2_MIGRATION.md) for recovery and verification details.
 
 ### GitHub
    1. Create a GitHub OAuth App:
@@ -393,7 +397,8 @@ node scripts/send-digest-email.js
 - Settings: User-specific integration settings stored in:
   - `TrelloSettings`: per-user Trello board tracking configuration
   - `EmailBookmarkSettings`: per-account IMAP configuration
-  - `GoogleTimelineSettings`: per-account Drive folder and file settings
+  - `GoogleDriveSource`: per-account Finance Drive folder/file settings
+  - `TimelineUpload`: one current R2 export and import status per user
 
 ## Development Tips
 
@@ -411,7 +416,7 @@ node scripts/send-digest-email.js
 - **Steam**: Game playtime and achievements (requires OpenID connection + API key)
 - **Trello**: Card movements and creations in tracked boards/lists (requires API key/token + per-user settings)
 - **Email Bookmarks**: Links extracted from IMAP mailbox (requires per-account IMAP settings)
-- **Google Timeline**: Location timeline from Drive JSON export (requires OAuth connection + Drive folder selection)
+- **Google Timeline**: Location history from a JSON export uploaded on the Journal screen (private R2 bucket; no Google connection required)
 
 ## Philosophy
 

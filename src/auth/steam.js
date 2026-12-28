@@ -52,9 +52,9 @@ export const resolveSteamId = async (userId = null) => {
  * Get all active Steam accounts (for collecting data across multiple users)
  * @returns {Promise<Array<{userId: string, steamId: string}>>}
  */
-export const getAllSteamAccounts = async () => {
+export const getAllSteamAccounts = async (userId) => {
   const accounts = await prisma.connectedAccount.findMany({
-    where: { provider: 'steam', status: 'active' },
+    where: { provider: 'steam', status: 'active', ...(userId ? { userId } : {}) },
     select: {
       userId: true,
       providerAccountId: true,

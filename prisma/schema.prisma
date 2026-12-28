@@ -93,6 +93,7 @@ model User {
   journalLogs       JournalLog[]
   trelloSettings    TrelloSettings?
   atlasItems        AtlasItem[]
+  timelineUpload    TimelineUpload?
 }
 
 model JournalEntry {
@@ -244,7 +245,7 @@ model CollectorRun {
   finishedAt  DateTime?
   eventCount  Int       @default(0) // events collected in this run
   error       String?   // error message if failed
-  triggerType String    @default("manual") // manual, scheduled, webhook
+  triggerType String    @default("manual") // manual, scheduled, upload, webhook
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -302,4 +303,29 @@ model AtlasItem {
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId, sortOrder])
+}
+
+// Metadata for one current private export; old files are never retained.
+model TimelineUpload {
+  userId String @id
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  objectKey String
+  generation String?
+  processedGeneration String?
+  etag String?
+  hash String?
+  byteSize Int?
+  uploadedAt DateTime?
+  pendingGeneration String?
+  pendingHash String?
+  pendingByteSize Int?
+  status String @default("pending")
+  lastImportedAt DateTime?
+  runId String?
+  insertedCount Int @default(0)
+  skippedCount Int @default(0)
+  unsupportedCount Int @default(0)
+  enrichmentFailures Int @default(0)
+  error String?
+  updatedAt DateTime @updatedAt
 }

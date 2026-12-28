@@ -1,6 +1,8 @@
 # Timeline uploads to Cloudflare R2
 
-Status: implementation plan. This change prepares documentation and environment placeholders; the upload and collector changes below still need implementation.
+Status: implemented. The sections below describe the original design and acceptance criteria. Deployment, implementation details, and verification commands are recorded at the end.
+
+Deployment verified on 2026-12-28: the database was backed up to `dumps/db_dump_2026-12-28T15-35-41-216Z.sql` with private file permissions, the migration was applied, and only `evidence-journal` was reloaded in PM2. All event/enrichment counts and enabled Finance source counts were preserved. Live health and authenticated Timeline status checks passed; R2 is configured with a 100 MiB upload limit. All 18 tests passed, including actual R2 and isolated PostgreSQL/HTTP/child-worker coverage; disposable test schemas and objects were removed. Google OAuth scope reduction remains part 2.
 
 ## Intended behavior
 
@@ -80,7 +82,7 @@ Add a one-to-one `TimelineUpload` model related to `User`, with these proposed f
 - A new `generation` identifier for each accepted replacement, `processedGeneration`, status (`pending`, `running`, `completed`, `failed`), `lastImportedAt`, latest run ID, inserted/skipped counts, and a safe error message.
 - Worker lease/claim timestamps sufficient to recover interrupted imports. This is metadata for the current object, not export history.
 
-Use the existing `CollectorRun` table for visible execution history, adding source/scope and `triggerType: 'upload'` support as needed. Execution records can remain even though old uploaded files are discarded.
+Use the existing `CollectorRun` table for visible execution history with `triggerType: 'upload'`. Execution scope is passed explicitly to the worker, and the current Timeline metadata references its run ID; the existing run table needs no new columns. Execution records can remain even though old uploaded files are discarded.
 
 Serialize replacement and import per user with a shared database-backed lock/lease used by upload, retry, manual collection, and scheduled Timeline workers. An active import must prevent another upload from overwriting its input; a competing upload returns `409` with a retry message. Different users can proceed independently. Do not rely on an in-process boolean or the existing non-atomic “find running run, then create” check.
 
@@ -122,4 +124,47 @@ The user can upload their existing exported file for the first R2 import; no aut
 - Finance's Drive sources and Google login still work after removal of Timeline's Drive UI/routes.
 - Add focused integration coverage for ownership, overwrite ordering, generation recovery, scoped execution, canonical deduplication/migration, and backfilled segments; use a test bucket for the real storage smoke test. Run Prisma validation, the relevant tests, and `npm run ui:build` during implementation.
 
-No live R2 calls, migrations, dependency installs, or application behavior changes are required for this planning step.
+## Implementation details
+
+- Storage lives in `src/lib/r2TimelineStorage.js`; the browser only talks to authenticated Journal endpoints. R2 reads check the ETag and generation, and writes use a conditional overwrite.
+- `src/web/timelineRoutes.js` streams one bounded multipart file to an application-generated temporary path, validates it in a worker thread, commits the R2 replacement, and launches only that user's Timeline collector. Validation has one slot per web process and a bounded worker heap. Temporary files are removed after success/failure.
+- `src/lib/collectorLock.js` holds a PostgreSQL session advisory lock per user across upload/import/manual/scheduled collection. Session termination releases the lock; no expiring lease or extra lease table is needed. Workers check ownership and cancellation between batches and enrichment calls.
+- Current object metadata and pending generation fields in `TimelineUpload` recover an R2 commit followed by a database/process failure. The web process checks pending/interrupted work on startup and every minute. Scheduled collection also discovers users with uploads and no connected accounts. A timed-out PUT retains its pending generation until confirmed; select and reupload the same file to retry an uncertain write. A different export is blocked until that write is resolved. Explicitly rejected R2 writes allow a fresh upload.
+- Each worker creates and finalizes its own `CollectorRun` under the user lock and appends process output to `logs/collector.log` (or `COLLECTOR_LOG_PATH`). Dispatch returns queued status; the run ID appears when the worker starts. The worker's real insert totals feed the existing collection indicator.
+- Imports scan the full export; the legacy timestamp cursor and `TIMELINE_MAX_SEGMENTS` limit are no longer used. Database batches commit independently and retries deduplicate. Weather has a request timeout and failures are reported separately; use the existing weather backfill script for gaps.
+- Legacy Timeline Drive sources are disabled by the migration. Google login, OAuth scopes, Finance Drive sources, and tokens are preserved. Reducing Google permissions is part 2 and must account for Finance's continued Drive access.
+
+## Deployment
+
+The database migration and process restart are separate from verification in disposable test schemas. On the deployment host, stop scheduled collectors and allow any active collection to finish before applying the migration. Keep this maintenance window through the web restart so legacy collectors cannot insert old unscoped Timeline IDs during cutover.
+
+```bash
+npm ci
+npm run db:dump
+npm run timeline:migrate
+npm run prisma:generate
+npm run ui:build
+npm run pm2:restart
+```
+
+`npm run timeline:migrate` uses the project's explicit SQL migration workflow rather than resetting the database or using `prisma db push`. The SQL is in `scripts/timeline-r2-migration.sql` and is transactional/repeatable. It creates current-upload metadata, prefixes owned Timeline external IDs without changing event row IDs, and disables only Drive rows whose source type is `timeline`. Null-owned historical events are counted and left untouched; audit their ownership before reimporting that history. A uniqueness conflict aborts the transaction.
+
+Ensure the web and scheduled collector processes receive the same R2 environment. Set `TIMELINE_UPLOAD_MAX_BYTES` if needed, and align the reverse proxy request body limit and upload timeout. There is no R2 CORS configuration to add for server-mediated uploads. Re-enable scheduled collection after the new process is healthy. The first real user upload supplies the current R2 object; existing events remain readable before it.
+
+Rollback requires code/database versions that agree. Restoring the pre-migration backup also restores old event identifiers and Drive settings. Keep exactly one Timeline transport active. Current R2 objects contain only the latest export, so a database backup does not provide historical raw exports.
+
+## Verification commands
+
+```bash
+npm run test:timeline
+npx prisma validate
+npm run ui:build
+# Explicit opt-in: only temporary test schemas/fixture rows are created and removed.
+TIMELINE_TEST_DATABASE_URL=<test-database-url> node --test tests/timeline.database.test.js
+# Uses real R2 credentials plus a temporary DB schema; deletes its generated objects.
+TIMELINE_E2E_DATABASE_URL=<test-database-url> node --test tests/timeline.e2e.test.js
+# Storage-only check: one disposable object is uploaded, replaced, read, then deleted.
+node scripts/test-timeline-r2.js
+```
+
+The opt-in tests require R2/environment values to be loaded by the caller. They never choose an existing user's key. The default test suite covers multipart validation, limits, authentication/origin checks, ownership, busy imports, pending dispatch recovery, generation reconciliation, unordered/backfilled data, deduplication, cancellation, batch failures, and explicit source selection. PostgreSQL coverage checks the actual migration, retained enrichment relationships, Finance settings, uniqueness, and cross-process advisory locks.

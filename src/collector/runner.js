@@ -54,7 +54,8 @@ const insertEvent = async (source, item) => {
   }
 };
 
-export const runCollectorCycle = async () => {
+export const runCollectorCycle = async ({ userId, source: selectedSource, assertActive = async () => {}, runId } = {}) => {
+  if (!userId) throw new Error('Collector cycles require an explicit user ID');
   const collectors = listCollectors();
 
   if (collectors.length === 0) {
@@ -65,19 +66,27 @@ export const runCollectorCycle = async () => {
   const results = [];
 
   for (const collector of collectors) {
-    const { source, collect, collectForAccount } = collector;
+    const { source, collect, collectForAccount, collectForUser } = collector;
+    if (selectedSource && selectedSource !== source) continue;
+    await assertActive();
+    if (typeof collectForUser === 'function') {
+      const result = await collectForUser(userId, { assertActive, runId });
+      results.push({ source, ...result });
+      continue;
+    }
 
     // If the collector exposes a per-account collector, call that for each connected account.
     if (typeof collectForAccount === 'function') {
-      // Special case: google_timeline and finance use google provider accounts with drive sources
-      const accountQuery = (source === 'google_timeline' || source === 'finance')
-        ? { provider: 'google', status: 'active', googleDriveSources: { some: { enabled: true } } }
-        : { provider: source, status: 'active' };
+      // Finance retains Google Drive; Timeline is collected directly per user.
+      const accountQuery = source === 'finance'
+        ? { userId, provider: 'google', status: 'active', googleDriveSources: { some: { enabled: true, sourceType: 'finance' } } }
+        : { userId, provider: source, status: 'active' };
       const accounts = await prisma.connectedAccount.findMany({ where: accountQuery, include: { oauthTokens: true, emailBookmarkSettings: true, googleDriveSources: true } });
 
       let totalStored = 0;
 
       for (const account of accounts) {
+        await assertActive();
         // Get or create cursor for this account
         const cursorRecord = await prisma.cursor.findFirst({ where: { source, connectedAccountId: account.id } })
           || await prisma.cursor.create({ data: { source, connectedAccountId: account.id } });
@@ -98,6 +107,8 @@ export const runCollectorCycle = async () => {
         const { items = [], nextCursor = null } = result || {};
 
         for (const item of items) {
+          await assertActive();
+          if (item.userId !== userId) throw new Error('Collector returned an event for another user');
           const result = await insertEvent(source, item);
           if (result.event) {
             if (result.isNew) totalStored += 1;
@@ -173,11 +184,13 @@ export const runCollectorCycle = async () => {
     // Fallback: call the legacy global collector
     const cursorRecord = await prisma.cursor.findFirst({ where: { source, connectedAccountId: null } }) || await prisma.cursor.create({ data: { source, connectedAccountId: null } });
     const sinceCursor = cursorRecord.cursor ?? null;
-    const { items = [], nextCursor = null } = await collect(sinceCursor);
+    const { items = [], nextCursor = null } = await collect(sinceCursor, { userId, assertActive });
 
     let stored = 0;
     if (Array.isArray(items)) {
       for (const item of items) {
+        await assertActive();
+        if (item.userId !== userId) throw new Error('Collector returned an event for another user');
         const result = await insertEvent(source, item);
         if (result.event) {
           if (result.isNew) stored += 1;

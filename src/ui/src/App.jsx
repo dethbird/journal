@@ -90,10 +90,11 @@ const CollectorControls = ({ onStatusChange }) => {
       }
     };
 
-    // start loop
+    // Refresh immediately when a Timeline upload queues or completes collection.
+    window.addEventListener('collector-status-changed', fetchStatus);
     pollLoop();
 
-    return () => { mounted = false; };
+    return () => { mounted = false; window.removeEventListener('collector-status-changed', fetchStatus); };
   }, []);
 
   const isRunning = !!status.currentRunning;
@@ -270,8 +271,10 @@ function App() {
       }
     };
     loadDateRange();
+    window.addEventListener('collector-status-changed', loadDateRange);
     return () => {
       cancelled = true;
+      window.removeEventListener('collector-status-changed', loadDateRange);
     };
   }, [state.user]);
 

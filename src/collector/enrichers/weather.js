@@ -68,7 +68,7 @@ export const buildWeatherEnrichment = async (event) => {
   const lng = payload.longitude ?? payload.lng ?? payload.lon ?? null;
   const occurredAt = event.occurredAt;
 
-  if (!lat || !lng || !occurredAt) {
+  if (lat == null || lng == null || !occurredAt) {
     return null;
   }
 
@@ -89,7 +89,7 @@ export const buildWeatherEnrichment = async (event) => {
     });
 
     const url = `${API_BASE}?${params.toString()}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
 
     if (!res.ok) {
       console.warn(`Weather API failed (${res.status}) for event ${event.id ?? event.externalId}`);

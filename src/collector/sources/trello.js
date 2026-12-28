@@ -115,7 +115,7 @@ const mapAction = (action, userId, boardName) => {
 /**
  * Collect Trello actions for all users with Trello settings configured
  */
-const collect = async () => {
+const collect = async (_cursor, { userId } = {}) => {
   if (!apiKey || !apiToken) {
     console.warn('[trello] Collector disabled: TRELLO_API_KEY or TRELLO_TOKEN not set');
     return { items: [], nextCursor: null };
@@ -123,7 +123,7 @@ const collect = async () => {
 
   // Find all users with Trello settings enabled
   const settings = await prisma.trelloSettings.findMany({
-    where: { enabled: true },
+    where: { enabled: true, ...(userId ? { userId } : {}) },
   });
 
   if (settings.length === 0) {

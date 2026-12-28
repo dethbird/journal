@@ -25,11 +25,15 @@
     "pm2:stop": "pm2 stop ecosystem.config.cjs --env production",
     "pm2:logs": "pm2 logs evidence-journal",
     "pm2:monit": "pm2 monit",
-    "pm2:status": "pm2 status"
+    "pm2:status": "pm2 status",
+    "test:timeline": "node --test tests/timeline*.test.js",
+    "timeline:migrate": "node scripts/migrate-timeline-r2.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
     "@fastify/cookie": "^7.4.0",
     "@fastify/cors": "^8.4.0",
+    "@fastify/multipart": "^8.3.1",
     "@fastify/oauth2": "^7.5.0",
     "@fastify/secure-session": "^7.5.1",
     "@fastify/static": "^7.0.2",
@@ -50,6 +54,7 @@
     "node-fetch": "^3.3.2",
     "nodemailer": "^6.9.15",
     "pdf-parse": "^1.1.1",
+    "pg": "^8.23.1",
     "react": "^18.2.0",
     "react-calendar": "^6.0.0",
     "react-dom": "^18.2.0",

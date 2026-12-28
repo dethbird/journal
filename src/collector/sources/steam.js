@@ -477,14 +477,14 @@ const collectAchievements = async (userId, steamId, connectedAccountId) => {
  * Main collect function - collects both playtime and achievements
  * @returns {Promise<{items: object[], nextCursor: null}>}
  */
-const collect = async () => {
+const collect = async (_cursor, { userId: selectedUserId } = {}) => {
   if (!apiKey) {
     console.warn('Steam collector disabled: missing STEAM_API_KEY environment variable');
     return { items: [], nextCursor: null };
   }
   
   // Get all active Steam accounts
-  const steamAccounts = await getAllSteamAccounts();
+  const steamAccounts = await getAllSteamAccounts(selectedUserId);
   
   if (steamAccounts.length === 0) {
     console.warn('Steam collector: No connected Steam accounts found; skipping collection.');

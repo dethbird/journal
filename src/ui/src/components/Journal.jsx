@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import gsap from 'gsap';
 import TextareaAutosize from 'react-textarea-autosize';
+import TimelineUpload from './TimelineUpload';
 
 const formatTime = (iso) => {
   if (!iso) return '';
@@ -41,7 +42,7 @@ const AnimatedBox = ({ children }) => {
   return <div ref={boxRef}>{children}</div>;
 };
 
-export default function Journal({ date, dateLabel }) {
+function JournalEditor({ date, dateLabel }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -378,4 +379,9 @@ export default function Journal({ date, dateLabel }) {
       </div>
     </AnimatedBox>
   );
+}
+
+// Keep global upload state mounted while the date-specific editor reloads.
+export default function Journal(props) {
+  return <><JournalEditor {...props} /><TimelineUpload /></>;
 }
