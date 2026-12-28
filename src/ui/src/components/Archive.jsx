@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { marked } from 'marked';
 import { processMediaEmbeds } from '../utils/videoEmbed';
+import { downloadJournalExport } from '../utils/journalExport';
 import trelloIcon from '../assets/trello.ico';
 import githubIcon from '../assets/github.ico';
 import goalsIcon from '../assets/goals.ico';
@@ -603,6 +604,18 @@ export default function Archive({ source, onBack }) {
               {config.title} Archive
             </p>
           </div>
+
+          {source === 'journal' && (
+            <button
+              className="button is-small is-light"
+              onClick={() => downloadJournalExport(state.data.days, selectedYear)}
+              disabled={state.loading || Boolean(state.error) || state.data?.year !== selectedYear || !state.data?.days?.length}
+              title="Download this year's journal and goals as HTML"
+            >
+              <span className="icon is-small"><i className="fas fa-download" /></span>
+              <span>Export HTML</span>
+            </button>
+          )}
 
           {dateRange.availableYears.length > 0 && (
             <div className="select is-small">
