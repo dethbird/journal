@@ -1,5 +1,7 @@
 # Finance Tracking Migration Guide
 
+Legacy reference: the Drive-based Finance feature is deprecated in the product roadmap. The [phase 2 plan](PHASE_2_GOOGLE_LOGIN_ONLY.md) will disable its collection and remove its active UI while retaining stored history. Those runtime changes are planned, not applied by this documentation update. Do not use this guide for new setup; a possible R2-based replacement is [parked on the roadmap](ROADMAP.md#future-finance-imports-through-r2).
+
 This guide covers deploying the finance tracking feature to your VPS.
 
 ## Overview

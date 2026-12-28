@@ -10,6 +10,8 @@
 
 Lightweight personal journal, timeline ingestors, and daily digest renderer. Stores a journal entry per day (content + frontmatter metadata) and supports collectors (private R2 Timeline uploads, IMAP email ingest, Spotify/github sources).
 
+Product direction: see the [roadmap](docs/ROADMAP.md) and [phase 2 plan](docs/PHASE_2_GOOGLE_LOGIN_ONLY.md) for Google login only, removal of Drive requirements, and Finance deprecation. Phase 2 is planned; Finance setup described below reflects the current implementation and is being retired.
+
 ## Requirements
 
 - Node.js >= 18
@@ -234,7 +236,7 @@ sudo journalctl -u journal-collector.service -f
 
 **Cron alternative:**
 
-See [systemd/CRON.md](systemd/CRON.md) for crontab examples.
+See [docs/systemd/CRON.md](docs/systemd/CRON.md) for crontab examples.
 
 ### Daily Digest Email (5:00 AM)
 

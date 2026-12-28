@@ -2,6 +2,8 @@
 
 Status: implemented. The sections below describe the original design and acceptance criteria. Deployment, implementation details, and verification commands are recorded at the end.
 
+Phase 2 direction has changed: [Google login only and Finance deprecation](PHASE_2_GOOGLE_LOGIN_ONLY.md) supersedes the earlier intention to keep Finance on Drive. References below to preserving Finance/Drive describe the completed phase 1 cutover. A possible Finance revival through R2 is parked in the [roadmap](ROADMAP.md).
+
 Deployment verified on 2026-12-28: the database was backed up to `dumps/db_dump_2026-12-28T15-35-41-216Z.sql` with private file permissions, the migration was applied, and only `evidence-journal` was reloaded in PM2. All event/enrichment counts and enabled Finance source counts were preserved. Live health and authenticated Timeline status checks passed; R2 is configured with a 100 MiB upload limit. All 18 tests passed, including actual R2 and isolated PostgreSQL/HTTP/child-worker coverage; disposable test schemas and objects were removed. Google OAuth scope reduction remains part 2.
 
 ## Intended behavior
@@ -132,7 +134,7 @@ The user can upload their existing exported file for the first R2 import; no aut
 - Current object metadata and pending generation fields in `TimelineUpload` recover an R2 commit followed by a database/process failure. The web process checks pending/interrupted work on startup and every minute. Scheduled collection also discovers users with uploads and no connected accounts. A timed-out PUT retains its pending generation until confirmed; select and reupload the same file to retry an uncertain write. A different export is blocked until that write is resolved. Explicitly rejected R2 writes allow a fresh upload.
 - Each worker creates and finalizes its own `CollectorRun` under the user lock and appends process output to `logs/collector.log` (or `COLLECTOR_LOG_PATH`). Dispatch returns queued status; the run ID appears when the worker starts. The worker's real insert totals feed the existing collection indicator.
 - Imports scan the full export; the legacy timestamp cursor and `TIMELINE_MAX_SEGMENTS` limit are no longer used. Database batches commit independently and retries deduplicate. Weather has a request timeout and failures are reported separately; use the existing weather backfill script for gaps.
-- Legacy Timeline Drive sources are disabled by the migration. Google login, OAuth scopes, Finance Drive sources, and tokens are preserved. Reducing Google permissions is part 2 and must account for Finance's continued Drive access.
+- Phase 1 disabled legacy Timeline Drive sources and preserved Google login, OAuth scopes, Finance Drive sources, and tokens. The revised [phase 2 plan](PHASE_2_GOOGLE_LOGIN_ONLY.md) retires Finance and removes the remaining Drive dependency while keeping Google login.
 
 ## Deployment
 
