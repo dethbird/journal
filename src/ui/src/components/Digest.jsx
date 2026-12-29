@@ -8,9 +8,6 @@ import steamIcon from '../assets/steam.ico';
 import timelineIcon from '../assets/timeline.ico';
 import journalIcon from '../assets/journal.ico';
 import bookmarksIcon from '../assets/bookmarks.ico';
-import amexIcon from '../assets/amex.ico';
-import chimeIcon from '../assets/chime.ico';
-import chaseIcon from '../assets/chase.ico';
 import { marked } from 'marked';
 import { processMediaEmbeds } from '../utils/videoEmbed';
 
@@ -221,76 +218,6 @@ const BookmarkSection = ({ section, onDeleteBookmark }) => {
         ))
       ) : (
         <p className="has-text-grey">No bookmarks</p>
-      )}
-    </div>
-  );
-};
-
-const FinanceSection = ({ source }) => {
-  if (!source) return null;
-
-  const formatAmount = (amount) => {
-    const sign = amount < 0 ? '-' : '';
-    const abs = Math.abs(amount);
-    return `${sign}$${abs.toFixed(2)}`;
-  };
-
-  const getFinanceIcon = (institutionId) => {
-    if (institutionId === 'amex') return amexIcon;
-    if (institutionId === 'chime') return chimeIcon;
-    if (institutionId === 'chase') return chaseIcon;
-    return null;
-  };
-
-  const icon = getFinanceIcon(source.institutionId);
-
-  return (
-    <div className="box">
-      <p className="title is-5">
-        {icon && <img src={icon} alt={source.institutionName || 'Finance'} className="section-icon" />}
-        {source.name}
-        <a 
-          href="/archive/finance" 
-          onClick={(e) => { e.preventDefault(); window.history.pushState({}, '', '/archive/finance'); window.dispatchEvent(new PopStateEvent('popstate')); }}
-          className="is-pulled-right is-size-7 has-text-grey"
-          style={{ lineHeight: '2' }}
-        >
-          Archive →
-        </a>
-      </p>
-      
-      <div className="mb-3">
-        <p className="is-size-6">
-          {source.count} transaction{source.count === 1 ? '' : 's'}
-        </p>
-        <p className="is-size-7 has-text-grey">
-          Debits: ${source.debits.toFixed(2)}
-          {source.credits > 0 && ` · Credits: -$${source.credits.toFixed(2)}`}
-        </p>
-      </div>
-
-      {source.transactions?.length ? (
-        <div className="content">
-          <table className="table is-fullwidth is-size-7">
-            <tbody>
-              {source.transactions.map((tx, idx) => (
-                <tr key={`${tx.reference || idx}`}>
-                  <td className="has-text-grey" style={{ width: '80px', whiteSpace: 'nowrap' }}>
-                    {tx.date}
-                  </td>
-                  <td>{tx.description}</td>
-                  <td className="has-text-right has-text-weight-semibold" style={{ width: '100px', whiteSpace: 'nowrap' }}>
-                    <span className={tx.amount < 0 ? 'has-text-success' : ''}>
-                      {formatAmount(tx.amount)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="has-text-grey">No transactions</p>
       )}
     </div>
   );
@@ -798,7 +725,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
     const dateISO = formatDateISO(start);
     const isToday = offsetDays === 0;
     const isFuture = offsetDays > 0;
-    const cacheKey = `digest-${dateISO}`;
+    const cacheKey = `digest-v2-${dateISO}`;
 
     const load = async () => {
       try {
@@ -916,7 +843,7 @@ export default function Digest({ offsetDays = 0, onWeather }) {
       // Invalidate cache for the current day when a goal is toggled
       const { start } = buildWindow(offsetDays);
       const dateISO = formatDateISO(start);
-      const cacheKey = `digest-${dateISO}`;
+      const cacheKey = `digest-v2-${dateISO}`;
       localStorage.removeItem(cacheKey);
     } catch (err) {
       console.error('Toggle goal error:', err);
@@ -1018,7 +945,6 @@ export default function Digest({ offsetDays = 0, onWeather }) {
           const music = vm.sections?.find((s) => s.kind === 'music') ?? null;
           const gaming = vm.sections?.find((s) => s.kind === 'gaming') ?? null;
           const timeline = vm.sections?.find((s) => s.kind === 'timeline') ?? null;
-          const finance = vm.sections?.find((s) => s.kind === 'finance') ?? null;
 
           return (
             <div className="dashboard-columns">
@@ -1050,11 +976,6 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                     </div>
                   )}
                 </AnimatedSection>
-                {finance?.sources?.map((source, idx) => idx % 2 === 0 && (
-                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ ...dimmedStyle, '--dashboard-mobile-order': 9 + idx }}>
-                    <FinanceSection source={source} />
-                  </AnimatedSection>
-                ))}
               </div>
               <div className="dashboard-stack">
                 <AnimatedSection delay={0} className="dashboard-item dashboard-order-2">
@@ -1084,11 +1005,6 @@ export default function Digest({ offsetDays = 0, onWeather }) {
                     </div>
                   )}
                 </AnimatedSection>
-                {finance?.sources?.map((source, idx) => idx % 2 === 1 && (
-                  <AnimatedSection key={source.sourceId || idx} delay={0.4} className="dashboard-item" style={{ ...dimmedStyle, '--dashboard-mobile-order': 9 + idx }}>
-                    <FinanceSection source={source} />
-                  </AnimatedSection>
-                ))}
               </div>
             </div>
           );

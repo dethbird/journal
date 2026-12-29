@@ -1,5 +1,6 @@
 import prisma from '../lib/prismaClient.js';
 import { listCollectors } from './registry.js';
+import { assertActiveSource } from './eligibility.js';
 import { Octokit } from '@octokit/rest';
 import { buildGithubEnrichment } from './enrichers/github.js';
 
@@ -56,6 +57,7 @@ const insertEvent = async (source, item) => {
 
 export const runCollectorCycle = async ({ userId, source: selectedSource, assertActive = async () => {}, runId } = {}) => {
   if (!userId) throw new Error('Collector cycles require an explicit user ID');
+  assertActiveSource(selectedSource);
   const collectors = listCollectors();
 
   if (collectors.length === 0) {
@@ -77,11 +79,8 @@ export const runCollectorCycle = async ({ userId, source: selectedSource, assert
 
     // If the collector exposes a per-account collector, call that for each connected account.
     if (typeof collectForAccount === 'function') {
-      // Finance retains Google Drive; Timeline is collected directly per user.
-      const accountQuery = source === 'finance'
-        ? { userId, provider: 'google', status: 'active', googleDriveSources: { some: { enabled: true, sourceType: 'finance' } } }
-        : { userId, provider: source, status: 'active' };
-      const accounts = await prisma.connectedAccount.findMany({ where: accountQuery, include: { oauthTokens: true, emailBookmarkSettings: true, googleDriveSources: true } });
+      const accountQuery = { userId, provider: source, status: 'active' };
+      const accounts = await prisma.connectedAccount.findMany({ where: accountQuery, include: { oauthTokens: true, emailBookmarkSettings: true } });
 
       let totalStored = 0;
 
@@ -94,7 +93,7 @@ export const runCollectorCycle = async ({ userId, source: selectedSource, assert
 
         const result = await collectForAccount(account, sinceCursor);
         
-        // Some collectors (like finance) handle event storage internally and return a summary
+        // Some collectors handle event storage internally and return a summary
         // Others return { items, nextCursor } for the runner to process
         if (result?.summary) {
           // Collector handled storage internally, just log the summary

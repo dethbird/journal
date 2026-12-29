@@ -10,7 +10,7 @@
 
 Lightweight personal journal, timeline ingestors, and daily digest renderer. Stores a journal entry per day (content + frontmatter metadata) and supports collectors (private R2 Timeline uploads, IMAP email ingest, Spotify/github sources).
 
-Product direction: see the [roadmap](docs/ROADMAP.md) and [phase 2 plan](docs/PHASE_2_GOOGLE_LOGIN_ONLY.md) for Google login only, removal of Drive requirements, and Finance deprecation. Phase 2 is planned; Finance setup described below reflects the current implementation and is being retired.
+Google is used only for login. Finance and Google Drive imports are retired; stored Finance history is retained. See the [phase 2 implementation/deployment guide](docs/PHASE_2_GOOGLE_LOGIN_ONLY.md) and [roadmap](docs/ROADMAP.md) for the optional future Finance import through R2.
 
 ## Requirements
 
@@ -20,7 +20,8 @@ Product direction: see the [roadmap](docs/ROADMAP.md) and [phase 2 plan](docs/PH
  - PM2 (optional, recommended for production process management)
 - Account credentials for integrations you plan to use:
    - IMAP/SMTP (email ingest)
-   - Google OAuth credentials (Drive access) or service account with Drive API access
+   - Google OAuth client credentials (optional login method; identity scopes only)
+   - Private R2 bucket and S3 access credentials (for Timeline uploads)
    - GitHub OAuth app (for GitHub activity collection)
    - Spotify OAuth app (for recently played tracks)
    - Steam Web API key (for game playtime and achievements) - Users authenticate via Steam OpenID
@@ -64,10 +65,11 @@ Create a `.env` at the project root with the values needed by the app. Example v
 DATABASE_URL=postgresql://user:pass@localhost:5432/journal_dev
 SESSION_SECRET=replace-with-random-string
 
-# Google OAuth (for login and Finance Drive imports)
+# Google login only (fixed scopes: openid email profile)
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
-GOOGLE_REFRESH_TOKEN=...  # optional if using a long-lived token
+GOOGLE_CALLBACK_URL=https://your-journal.example/api/oauth/google/callback
+# No GOOGLE_SCOPES or Google refresh token is required.
 
 # GitHub OAuth (for GitHub activity collection)
 GITHUB_CLIENT_ID=...
@@ -98,7 +100,7 @@ PORT=4001
 DIGEST_RANGE_HOURS=24
 ```
 
-Note: Some integration settings (e.g. Finance Drive folder IDs and collector toggles) are stored in the application's settings UI or in account-specific settings; see the web app for per-account configuration.
+Note: Some integration settings (e.g. email bookmark configuration and Trello board tracking) are stored in the application's settings UI or in account-specific settings; see the web app for per-account configuration.
 
 5. Build and run the UI and server
 
@@ -300,7 +302,13 @@ node scripts/send-digest-email.js
 4. Open the pencil / Journal screen and use **Timeline upload**. A successful upload replaces `timeline/<userId>/timeline.json` and automatically imports it for that user.
 5. Check progress in that section. A failed import can be retried without uploading again. The default maximum file size is 100 MiB (`TIMELINE_UPLOAD_MAX_BYTES`).
 
-Timeline uploads do not require Google OAuth. Finance retains its Google Drive connection. Previously imported Timeline events remain visible, and reuploads skip duplicate events. See [the migration document](docs/TIMELINE_R2_MIGRATION.md) for recovery and verification details.
+Timeline uploads do not require Google OAuth. Google is used only for login; Finance and Google Drive imports are retired. Previously imported Timeline events remain visible, and reuploads skip duplicate events. See [the migration document](docs/TIMELINE_R2_MIGRATION.md) for recovery and verification details.
+
+### Google login
+
+Configure the Google OAuth client ID, client secret, and callback URL. Sign-in requests exactly `openid email profile`; `GOOGLE_SCOPES` overrides are ignored. Journal validates Google ID tokens and keeps its own session without storing Google access/refresh tokens. Settings → **Login methods** links Google to an existing signed-in account without merging accounts by email.
+
+For existing installations, follow [phase 2 deployment](docs/PHASE_2_GOOGLE_LOGIN_ONLY.md#deployment-and-operations) to backfill identity mappings and retire old Drive grants. Google-only login accounts no longer schedule collection. Other active integrations and Timeline uploads still do.
 
 ### GitHub
    1. Create a GitHub OAuth App:
@@ -399,7 +407,8 @@ Timeline uploads do not require Google OAuth. Finance retains its Google Drive c
 - Settings: User-specific integration settings stored in:
   - `TrelloSettings`: per-user Trello board tracking configuration
   - `EmailBookmarkSettings`: per-account IMAP configuration
-  - `GoogleDriveSource`: per-account Finance Drive folder/file settings
+  - `AuthIdentity`: stable Google login subjects mapped to existing Journal users
+  - `GoogleDriveSource`: retained, disabled legacy import metadata
   - `TimelineUpload`: one current R2 export and import status per user
 
 ## Development Tips

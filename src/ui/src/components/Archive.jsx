@@ -10,9 +10,6 @@ import steamIcon from '../assets/steam.ico';
 import timelineIcon from '../assets/timeline.ico';
 import journalIcon from '../assets/journal.ico';
 import bookmarksIcon from '../assets/bookmarks.ico';
-import amexIcon from '../assets/amex.ico';
-import chimeIcon from '../assets/chime.ico';
-import chaseIcon from '../assets/chase.ico';
 
 const formatDateHeader = (dateStr) => {
   // dateStr is "YYYY-MM-DD"
@@ -178,55 +175,6 @@ const BookmarkDaySection = ({ section, date }) => {
         ))
       ) : (
         <p className="has-text-grey is-size-7">No bookmarks</p>
-      )}
-    </div>
-  );
-};
-
-const FinanceDaySection = ({ section, date }) => {
-  if (!section) return null;
-
-  const formatAmount = (amount) => {
-    const n = Number(amount);
-    if (!Number.isFinite(n)) return '';
-    return n >= 0 ? `$${n.toFixed(2)}` : `-$${Math.abs(n).toFixed(2)}`;
-  };
-
-  const getFinanceIcon = (institutionId) => {
-    if (institutionId === 'amex') return amexIcon;
-    if (institutionId === 'chime') return chimeIcon;
-    if (institutionId === 'chase') return chaseIcon;
-    return null;
-  };
-
-  const icon = getFinanceIcon(section.institutionId);
-
-  return (
-    <div className="box mb-4">
-      <p className="title is-6 mb-2">
-        {icon && <img src={icon} alt={section.institutionName || 'Finance'} className="section-icon" />}
-        {formatDateHeader(date)} · {section.count || 0} transaction{section.count === 1 ? '' : 's'}
-      </p>
-      
-      {section.transactions?.length ? (
-        <div className="content">
-          <table className="table is-fullwidth is-size-7">
-            <tbody>
-              {section.transactions.map((tx, idx) => (
-                <tr key={`${tx.reference || idx}`}>
-                  <td>{tx.description}</td>
-                  <td className="has-text-right has-text-weight-semibold">
-                    <span className={tx.amount < 0 ? 'has-text-success' : ''}>
-                      {formatAmount(tx.amount)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="has-text-grey is-size-7">No transactions</p>
       )}
     </div>
   );
@@ -403,12 +351,6 @@ const SECTION_CONFIG = {
     alt: 'Bookmarks',
     color: 'has-text-warning',
   },
-  finance: {
-    title: 'Finance',
-    icon: null, // Varies by institution
-    alt: 'Finance',
-    color: 'has-text-success',
-  },
   trello: {
     title: 'Trello',
     icon: trelloIcon,
@@ -423,7 +365,7 @@ const SECTION_CONFIG = {
   },
 };
 
-export default function Archive({ source, onBack }) {
+function ActiveArchive({ source, onBack }) {
   const [state, setState] = useState({
     loading: true,
     error: null,
@@ -566,8 +508,6 @@ export default function Archive({ source, onBack }) {
         return <GithubDaySection key={day.date} section={section} date={day.date} />;
       case 'email_bookmarks':
         return <BookmarkDaySection key={day.date} section={section} date={day.date} />;
-      case 'finance':
-        return <FinanceDaySection key={day.date} section={section} date={day.date} />;
       case 'steam':
         return <SteamDaySection key={day.date} section={section} date={day.date} />;
       case 'google_timeline':
@@ -653,4 +593,14 @@ export default function Archive({ source, onBack }) {
       ) : null}
     </div>
   );
+}
+
+export default function Archive(props) {
+  if (props.source === 'finance') {
+    return <div className="box"><h2 className="title is-5">Finance is retired</h2>
+      <p>Your stored Finance history has been retained. Imports and Finance views are no longer available.</p>
+      {props.onBack && <button type="button" className="button is-light mt-3" onClick={props.onBack}>Back</button>}
+    </div>;
+  }
+  return <ActiveArchive {...props} />;
 }

@@ -1,6 +1,10 @@
 # Phase 2: Google login only and Finance deprecation
 
-Status: planned; replaces the earlier proposal to reduce Google scopes while keeping Finance's Drive integration. This document defines the next implementation. The documentation update itself does not change the deployed application, OAuth configuration, or existing grants.
+Status: implemented and deployed. The design below records the phase 2 scope; implementation, deployment, and operations are described at the end.
+
+Deployment verified on 2026-12-28. A private database backup was created at `dumps/db_dump_2026-12-28T16-02-07-623Z.sql`. One legacy Google account was mapped to its existing Journal user, all Drive sources are disabled, and only `evidence-journal` was reloaded. The owner confirmed the Google Cloud project is dedicated to Journal. Google confirmed retirement of the old grant; all 1,373 stored Google token rows were removed, with zero cleanup failures. User, event, Finance history, source, enrichment, journal, goal, and other-provider credential counts were preserved. All 36 tests passed, including signed-token verification, isolated PostgreSQL/HTTP checks, and real R2 regressions. Live checks verified the identity-only authorization request, preserved session/mapping, retired API responses, Timeline storage availability, and zero remaining Google tokens.
+
+Remaining console-only cleanup: remove Drive from the Google Auth Platform consent/data-access configuration and disable unused Drive/Picker setup. No Google Cloud administration credential is connected to Journal. Application sign-in already requests only identity scopes, and the legacy grant has been revoked. The Google account owner completes the next interactive sign-in in their browser; automated checks do not impersonate a Google account.
 
 ## Product decision
 
@@ -85,3 +89,47 @@ If rollback is needed, retain the new subject-to-user mapping and existing data.
 - Timeline upload/overwrite/retry and other provider integrations still pass their existing checks. No Google token is exposed to the browser or logged during sign-in/cleanup.
 
 Completion of these criteria closes phase 2. Restoring Finance is optional future work and does not reopen the Drive dependency.
+
+
+## Deployment and operations
+
+The implementation uses `src/auth/googleLogin.js` and `src/web/googleLoginRoutes.js` for fixed-scope authorization, nonce/state/PKCE handling, Google-library ID-token verification, stable identity resolution, and explicit account linking. Normal Google login never stores Google tokens. Legacy Google collector rows remain retired so their disabled source foreign keys and history stay intact.
+
+No schema changes are required: `AuthIdentity` already exists. Back up the database, finish active collectors, and run:
+
+```bash
+npm ci
+npm run db:dump
+npm run google:login-migrate
+npm run ui:build
+npm run pm2:restart
+```
+
+The migration is transactional and repeatable. It backfills only unambiguous numeric legacy Google subjects, refuses conflicting ownership/fallback identifiers, disables Drive sources, and retires Google collection accounts. It preserves user IDs, event IDs, relationships, source rows, and inactive credentials pending grant retirement. It never changes other providers' credentials.
+
+After checking the new login endpoint and confirming the Google Cloud project is dedicated, revoke legacy grants and remove the associated local credentials:
+
+```bash
+npm run google:retire-grants -- --confirm-project-is-dedicated
+```
+
+A failed remote revocation retains inactive credential rows for retry and is reported separately. Settings → **Login methods** also provides an explicit, same-origin cleanup action when a linked Google identity still has old credentials. Revocation does not remove the Journal identity mapping or local session. Reauthenticate through Google to receive only the new identity grant.
+
+Update the project's Google Auth Platform data-access/consent configuration to list identity scopes only, and remove Drive API/Picker setup. This is a Google Cloud console task; the application does not have a Cloud administration credential. Keep the client ID/secret and existing authorized callback URL. `GOOGLE_SCOPES` is ignored in code; remove obsolete overrides/refresh-token settings from deployment configuration.
+
+The Finance settings and cards are removed, historical archive links show a retirement notice, and authenticated retired APIs return `410` JSON. Finance is excluded from active event/date-range/digest queries. Digest caches use a new namespace and older cached payloads are cleared on upgrade. Inactive parsers are retained in `src/legacy/financeParsers.js`; no Drive transport or collector registration is retained.
+
+For rollback, keep the stable identities and retired source statuses, and correct the application deployment. Reinstating old Google tokens or Drive consent is not a recovery step. Backups predate grant retirement and can contain old credential values; keep them private.
+
+## Verification commands
+
+```bash
+npm run test:phase2
+npm run test:timeline
+npx prisma validate
+npm run ui:build
+# Explicit opt-in: temporary schemas and fixture rows only; no Google grants revoked.
+PHASE2_TEST_DATABASE_URL=<test-database-url> node --test tests/phase2*.test.js
+```
+
+Login tests verify actual signed fixture tokens using Google's library and local test certificates. They cover invalid issuer/audience/signature/expiry/nonce, state and cancellation, transient credentials, linking ownership, and revocation success/failure. PostgreSQL tests cover repeatable migration, retained history/relationships, changed emails, ambiguous identities, and Google-only versus Timeline collector eligibility. HTTP tests cover retired routes, hidden credential metadata, the reduced authorization request, digest suppression, and last-login-method protection. Timeline regressions retain the real R2 upload/overwrite/worker checks in disposable test schemas/keys.

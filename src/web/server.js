@@ -23,12 +23,16 @@ import buildSpotifySection from '../digest/sections/spotify.js';
 import buildSteamSection from '../digest/sections/steam.js';
 import buildTimelineSection from '../digest/sections/timeline.js';
 import buildTrelloSection from '../digest/sections/trello.js';
-import buildFinanceSection from '../digest/sections/finance.js';
+import { registerGoogleLoginRoutes } from './googleLoginRoutes.js';
+import { collectorUserWhere } from '../collector/eligibility.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: {
+  redact: ['req.headers.cookie', 'req.headers.authorization'],
+  serializers: { req(request) { return { method: request.method, url: request.url?.split('?')[0], remoteAddress: request.ip }; } },
+} });
 
 const distPath = path.join(__dirname, '..', 'ui', 'dist');
 const indexHtmlPath = path.join(distPath, 'index.html');
@@ -49,13 +53,6 @@ const githubConfig = {
   clientSecret: process.env.GITHUB_CLIENT_SECRET,
   callbackUrl: process.env.GITHUB_CALLBACK_URL || 'http://localhost:3000/api/oauth/github/callback',
   scopes: (process.env.GITHUB_SCOPES || 'read:user user:email').split(/\s+/).filter(Boolean),
-};
-
-const googleConfig = {
-  clientId: process.env.GOOGLE_CLIENT_ID,
-  clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-  callbackUrl: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:3000/api/oauth/google/callback',
-  scopes: (process.env.GOOGLE_SCOPES || 'openid email profile https://www.googleapis.com/auth/drive.readonly').split(/\s+/).filter(Boolean),
 };
 
 const getSessionKey = () => {
@@ -82,7 +79,7 @@ const verifySession = (token) => {
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const expected = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  if (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return null;
+  if (Buffer.byteLength(sig) !== Buffer.byteLength(expected) || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return null;
   try {
     return Buffer.from(payload, 'base64url').toString('utf8');
   } catch (e) {
@@ -123,6 +120,7 @@ const formatDay = (day) => ({
   createdAt: day.createdAt.toISOString(),
   updatedAt: day.updatedAt.toISOString(),
   events: day.dayEvents
+    .filter(entry => entry.event.source !== 'finance')
     .map((entry) => ({
       id: entry.event.id,
       source: entry.event.source,
@@ -169,7 +167,7 @@ const getSessionUser = async (request) => {
   }
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { connectedAccounts: { include: { oauthTokens: true } } },
+    include: { authIdentities: true, connectedAccounts: { where: { provider: { not: 'google' } }, include: { oauthTokens: true } } },
   });
   return user;
 };
@@ -184,17 +182,6 @@ const serializeEmailBookmarkSettings = (settings) => {
     processedMailbox: settings.processedMailbox,
     username: settings.username,
     passwordPresent: !!settings.password,
-  };
-};
-
-const serializeGoogleDriveSource = (source) => {
-  if (!source) return null;
-  return {
-    id: source.id,
-    driveFolderId: source.driveFolderId || null,
-    driveFileName: source.driveFileName || 'Timeline.json',
-    enabled: source.enabled,
-    lastSyncedAt: source.lastSyncedAt,
   };
 };
 
@@ -375,15 +362,6 @@ const fetchGithubProfile = async (accessToken) => {
   return profile;
 };
 
-const fetchGoogleProfile = async (accessToken) => {
-  const res = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) {
-    throw new Error(`Google profile fetch failed (${res.status})`);
-  }
-  return res.json();
-};
 
 app.register(fastifyStatic, {
   root: distPath,
@@ -615,7 +593,6 @@ app.get('/api/oauth/spotify/callback', async (request, reply) => {
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     });
-    app.log.info({ userId: user.id, cookieSet: reply.getHeader('set-cookie') }, 'Set journal_auth cookie after OAuth');
 
     // Friendly redirect back to UI (could be nicer)
     return reply.redirect('/');
@@ -716,7 +693,6 @@ app.get('/api/oauth/github/callback', async (request, reply) => {
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     });
-    app.log.info({ userId: user.id, cookieSet: reply.getHeader('set-cookie') }, 'Set journal_auth cookie after GitHub OAuth');
 
     return reply.redirect('/');
   } catch (err) {
@@ -725,140 +701,8 @@ app.get('/api/oauth/github/callback', async (request, reply) => {
   }
 });
 
-app.get('/api/oauth/google/start', async (request, reply) => {
-  if (!googleConfig.clientId || !googleConfig.clientSecret) {
-    return reply.status(503).send({ error: 'Google OAuth not configured' });
-  }
+registerGoogleLoginRoutes(app, { db: prisma, getSessionUser, signSession });
 
-  const state = crypto.randomBytes(16).toString('hex');
-  const codeVerifier = base64url(crypto.randomBytes(32));
-  const codeChallenge = base64url(sha256(codeVerifier));
-
-  try {
-    await request.session.set(`google_pkce:${state}`, codeVerifier);
-  } catch (e) {
-    request.log.warn(e, 'Failed to store Google PKCE verifier in session');
-  }
-
-  const params = new URLSearchParams({
-    client_id: googleConfig.clientId,
-    response_type: 'code',
-    redirect_uri: googleConfig.callbackUrl,
-    scope: googleConfig.scopes.join(' '),
-    state,
-    code_challenge_method: 'S256',
-    code_challenge: codeChallenge,
-    access_type: 'offline',
-    prompt: 'consent',
-    include_granted_scopes: 'true',
-  });
-
-  const authorizeUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-  return reply.redirect(authorizeUrl);
-});
-
-app.get('/api/oauth/google/callback', async (request, reply) => {
-  if (!googleConfig.clientId || !googleConfig.clientSecret) {
-    return reply.status(503).send({ error: 'Google OAuth not configured' });
-  }
-
-  const { code, state, error } = request.query;
-  if (error) {
-    return reply.status(400).send({ error, state });
-  }
-
-  if (!code || !state) {
-    return reply.status(400).send({ error: 'Missing code or state' });
-  }
-
-  const key = `google_pkce:${state}`;
-  let codeVerifier;
-  try {
-    codeVerifier = request.session.get(key);
-    try { request.session.delete(key); } catch (e) { /* ignore */ }
-  } catch (e) {
-    request.log.warn(e, 'Failed to retrieve Google PKCE verifier from session');
-  }
-
-  if (!codeVerifier) {
-    return reply.status(400).send({ error: 'PKCE code_verifier missing or expired' });
-  }
-
-  try {
-    const params = new URLSearchParams();
-    params.set('grant_type', 'authorization_code');
-    params.set('code', code);
-    params.set('redirect_uri', googleConfig.callbackUrl);
-    params.set('client_id', googleConfig.clientId);
-    params.set('client_secret', googleConfig.clientSecret);
-    params.set('code_verifier', codeVerifier);
-
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: params.toString(),
-    });
-
-    if (!tokenRes.ok) {
-      const body = await tokenRes.text();
-      request.log.error({ status: tokenRes.status, body }, 'Google token exchange failed');
-      return reply.status(502).send({ error: 'Token exchange failed' });
-    }
-
-    const token = await tokenRes.json();
-    if (!token?.access_token) {
-      return reply.status(400).send({ error: 'Missing access token from Google' });
-    }
-
-    const profile = await fetchGoogleProfile(token.access_token);
-    const derivedDisplayName = profile.name?.trim() || profile.email || defaultUserEmail || 'Google User';
-    const providerAccountId = String(profile.id || profile.email || derivedDisplayName);
-    const user = await findOrCreateUserFromConnectedAccount({
-      email: profile.email ?? null,
-      displayName: derivedDisplayName,
-    });
-
-    // Check if we already have a connected account with a refresh token
-    const existingAccount = await prisma.connectedAccount.findFirst({
-      where: { userId: user.id, provider: 'google' },
-      include: { oauthTokens: { orderBy: { createdAt: 'desc' }, take: 1 } },
-    });
-
-    const connected = await upsertConnectedAccount(
-      user.id,
-      'google',
-      providerAccountId,
-      derivedDisplayName,
-      token.scope || googleConfig.scopes.join(' ')
-    );
-
-    // Don't overwrite existing refresh token with null
-    const tokenToStore = { ...token };
-    if (!tokenToStore.refresh_token && existingAccount?.oauthTokens?.[0]?.refreshToken) {
-      tokenToStore.refresh_token = existingAccount.oauthTokens[0].refreshToken;
-    }
-
-    await storeOAuthToken(connected.id, tokenToStore);
-
-    const signed = signSession(user.id);
-    reply.setCookie('journal_auth', signed, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-    });
-    app.log.info({ userId: user.id, cookieSet: reply.getHeader('set-cookie') }, 'Set journal_auth cookie after Google OAuth');
-
-    return reply.redirect('/');
-  } catch (err) {
-    request.log.error(err, 'Google OAuth callback failed');
-    return reply.status(500).send({ error: err?.message ?? String(err) });
-  }
-});
-
-// Steam OpenID Connection (must be already logged in)
 app.get('/api/openid/steam/start', async (request, reply) => {
   // Require user to be logged in
   const user = await getSessionUser(request);
@@ -1114,7 +958,10 @@ app.post('/api/digest/send', async (request, reply) => {
 });
 
 app.get('/api/events', async (request, reply) => {
-  const filters = {};
+  const user = await getSessionUser(request);
+  if (!user) return reply.code(401).send({ error: 'Not authenticated' });
+  if (request.query.source === 'finance') return reply.code(410).send({ error: 'Finance is retired.' });
+  const filters = { userId: user.id, source: { not: 'finance' } };
   const { source, eventType } = request.query;
 
   if (source) {
@@ -1168,7 +1015,8 @@ app.get('/api/events/date-range', async (request, reply) => {
   try {
     const { source } = request.query;
     
-    const whereClause = source ? { source } : {};
+    if (source === 'finance') return reply.code(410).send({ error: 'Finance is retired.' });
+    const whereClause = { userId, source: source || { not: 'finance' } };
     
     const result = await prisma.event.aggregate({
       where: whereClause,
@@ -1206,6 +1054,7 @@ app.get('/api/archive/:source', async (request, reply) => {
   }
 
   const { source } = request.params;
+  if (source === 'finance') return reply.code(410).send({ error: 'Finance is retired. Existing history is retained.' });
   const { year } = request.query;
 
   if (!year || !/^\d{4}$/.test(year)) {
@@ -1279,9 +1128,6 @@ app.get('/api/archive/:source', async (request, reply) => {
           break;
         case 'email_bookmarks':
           section = buildBookmarksSection(day.events);
-          break;
-        case 'finance':
-          section = buildFinanceSection(day.events);
           break;
         default:
           section = { kind: source, events: day.events };
@@ -1397,7 +1243,6 @@ app.get('/api/archive/journal', async (request, reply) => {
 });
 
 app.get('/api/me', async (request, reply) => {
-  app.log.info({ cookies: request.headers.cookie, signed: request.cookies?.journal_auth }, '👀 /api/me cookies');
   const user = await getSessionUser(request);
   if (!user) {
     app.log.info('API /api/me returning 401');
@@ -1408,6 +1253,7 @@ app.get('/api/me', async (request, reply) => {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    loginMethods: (user.authIdentities || []).map(identity => ({ provider: identity.provider, email: identity.email })),
     connectedAccounts: user.connectedAccounts.map((acc) => ({
       id: acc.id,
       provider: acc.provider,
@@ -1566,245 +1412,18 @@ app.post('/api/email-bookmark/settings', async (request, reply) => {
   return { settings: serializeEmailBookmarkSettings(settings) };
 });
 
-// Return the Google access token for use with Google Picker
-app.get('/api/google/access-token', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const account = await prisma.connectedAccount.findFirst({
-    where: { userId: user.id, provider: 'google' },
-    include: { oauthTokens: { orderBy: { createdAt: 'desc' }, take: 1 } },
-  });
-
-  if (!account || !account.oauthTokens?.[0]?.accessToken) {
-    return reply.status(400).send({ error: 'Google is not connected or no token available' });
-  }
-
-  return { accessToken: account.oauthTokens[0].accessToken };
-});
-
-// Return the Google client ID for use with Google Picker
-app.get('/api/google/client-id', async (request, reply) => {
-  if (!googleConfig.clientId) {
-    return reply.status(503).send({ error: 'Google OAuth not configured' });
-  }
-  return { clientId: googleConfig.clientId };
-});
-
 await registerTimelineRoutes(app, { db: prisma, getSessionUser });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Finance Sources API
-// ─────────────────────────────────────────────────────────────────────────────
-
-const serializeFinanceSource = (source) => {
-  if (!source) return null;
-  return {
-    id: source.id,
-    driveFolderId: source.driveFolderId || null,
-    driveFileName: source.driveFileName || 'activity.csv',
-    institutionId: source.institutionId,
-    institutionName: source.institutionName,
-    nickname: source.nickname,
-    parserFormat: source.parserFormat,
-    enabled: source.enabled,
-    lastSyncedAt: source.lastSyncedAt,
-    folderName: null, // Could be fetched from Drive API if needed
-  };
+const retiredFinance = async (request, reply) => {
+  const user = await getSessionUser(request);
+  if (!user) return reply.code(401).send({ error: 'Not authenticated' });
+  return reply.code(410).send({ error: 'Finance and Google Drive imports have been retired. Existing history is retained.' });
 };
+for (const url of ['/api/finance-sources', '/api/finance-sources/:id', '/api/google/access-token', '/api/google/client-id', '/api/google-timeline/settings']) {
+  app.route({ method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], url, handler: retiredFinance });
+}
+app.get('/api/archive/finance', retiredFinance);
 
-app.get('/api/finance-sources', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const account = await prisma.connectedAccount.findFirst({
-    where: { userId: user.id, provider: 'google' },
-    include: { googleDriveSources: { where: { sourceType: 'finance' } } },
-  });
-
-  if (!account) {
-    return { sources: [] };
-  }
-
-  const sources = account.googleDriveSources.map(serializeFinanceSource);
-  return { sources };
-});
-
-app.post('/api/finance-sources', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const { id, driveFolderId, driveFileName, institutionId, institutionName, parserFormat, enabled, nickname } = request.body || {};
-  
-  if (!driveFolderId) {
-    return reply.status(400).send({ error: 'driveFolderId is required' });
-  }
-  if (!institutionId || !institutionName || !parserFormat) {
-    return reply.status(400).send({ error: 'institutionId, institutionName, and parserFormat are required' });
-  }
-  if (!nickname || !nickname.trim()) {
-    return reply.status(400).send({ error: 'nickname is required for finance sources' });
-  }
-
-  const account = await prisma.connectedAccount.findFirst({
-    where: { userId: user.id, provider: 'google' },
-  });
-
-  if (!account) {
-    return reply.status(400).send({ error: 'Google is not connected' });
-  }
-
-  let source;
-  if (id && id !== 'new') {
-    // Update existing source
-    source = await prisma.googleDriveSource.update({
-      where: { id },
-      data: {
-        driveFolderId,
-        driveFileName: driveFileName || 'activity.csv',
-        institutionId,
-        institutionName,
-        nickname: nickname.trim(),
-        parserFormat,
-        enabled: enabled !== undefined ? enabled : true,
-      },
-    });
-  } else {
-    // Create new source
-    source = await prisma.googleDriveSource.create({
-      data: {
-        connectedAccountId: account.id,
-        sourceType: 'finance',
-        driveFolderId,
-        driveFileName: driveFileName || 'activity.csv',
-        institutionId,
-        institutionName,
-        nickname: nickname.trim(),
-        parserFormat,
-        enabled: enabled !== undefined ? enabled : true,
-      },
-    });
-  }
-
-  return { source: serializeFinanceSource(source) };
-});
-
-app.delete('/api/finance-sources/:id', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const { id } = request.params;
-
-  // Verify the source belongs to the user's account and is a finance source
-  const source = await prisma.googleDriveSource.findUnique({
-    where: { id },
-    include: { connectedAccount: true },
-  });
-
-  if (!source || source.connectedAccount.userId !== user.id || source.sourceType !== 'finance') {
-    return reply.status(404).send({ error: 'Finance source not found' });
-  }
-
-  await prisma.googleDriveSource.delete({ where: { id } });
-  return { ok: true };
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Trello Settings API
-// ─────────────────────────────────────────────────────────────────────────────
-
-const trelloConfig = {
-  apiKey: process.env.TRELLO_API_KEY,
-  token: process.env.TRELLO_TOKEN,
-};
-
-const serializeTrelloSettings = (settings) => {
-  if (!settings) return null;
-  return {
-    memberId: settings.memberId,
-    trackedBoardIds: settings.trackedBoardIds || [],
-    trackedListNames: settings.trackedListNames || [],
-    enabled: settings.enabled,
-  };
-};
-
-/**
- * GET /api/trello/settings
- * Fetch Trello settings for the current user
- */
-app.get('/api/trello/settings', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const settings = await prisma.trelloSettings.findUnique({ where: { userId: user.id } });
-  return {
-    settings: serializeTrelloSettings(settings) || { memberId: null, trackedBoardIds: [], trackedListNames: ['Done', 'Doing', 'Applied'], enabled: true },
-    configured: !!(trelloConfig.apiKey && trelloConfig.token),
-  };
-});
-
-/**
- * POST /api/trello/settings
- * Update Trello settings for the current user
- */
-app.post('/api/trello/settings', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  const { memberId, trackedBoardIds, trackedListNames, enabled } = request.body ?? {};
-
-  const settings = await prisma.trelloSettings.upsert({
-    where: { userId: user.id },
-    update: {
-      memberId: memberId || null,
-      trackedBoardIds: trackedBoardIds || [],
-      trackedListNames: trackedListNames || [],
-      enabled: enabled == null ? true : !!enabled,
-    },
-    create: {
-      userId: user.id,
-      memberId: memberId || null,
-      trackedBoardIds: trackedBoardIds || [],
-      trackedListNames: trackedListNames || [],
-      enabled: enabled == null ? true : !!enabled,
-    },
-  });
-
-  return { settings: serializeTrelloSettings(settings) };
-});
-
-/**
- * GET /api/trello/boards
- * Fetch boards from Trello API for board selection
- */
-app.get('/api/trello/boards', async (request, reply) => {
-  const user = await getSessionUser(request);
-  if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
-  if (!trelloConfig.apiKey || !trelloConfig.token) {
-    return reply.status(503).send({ error: 'Trello API not configured. Add TRELLO_API_KEY and TRELLO_TOKEN to .env' });
-  }
-
-  const settings = await prisma.trelloSettings.findUnique({ where: { userId: user.id } });
-  const memberId = settings?.memberId || 'me';
-
-  try {
-    const res = await fetch(`https://api.trello.com/1/members/${memberId}/boards?fields=name,url,closed&key=${trelloConfig.apiKey}&token=${trelloConfig.token}`);
-    if (!res.ok) {
-      const text = await res.text();
-      return reply.status(res.status).send({ error: `Trello API error: ${text}` });
-    }
-    const boards = await res.json();
-    // Filter out closed boards
-    const openBoards = boards.filter((b) => !b.closed);
-    return { boards: openBoards };
-  } catch (err) {
-    request.log.error(err, 'Failed to fetch Trello boards');
-    return reply.status(500).send({ error: 'Failed to fetch boards from Trello' });
-  }
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Journal Entry API
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -2262,7 +1881,7 @@ app.get('/api/collector/status', async (request, reply) => {
   return {
     currentRunning,
     recentRuns: latestRuns,
-    canStart: !currentRunning
+    canStart: !currentRunning && Boolean(await prisma.user.findFirst({ where: collectorUserWhere(user.id), select: { id: true } }))
   };
 });
 
@@ -2273,6 +1892,7 @@ app.post('/api/collector/start', async (request, reply) => {
   const user = await getSessionUser(request);
   if (!user) return reply.status(401).send({ error: 'Not authenticated' });
   assertSameOrigin(request);
+  if (!await prisma.user.findFirst({ where: collectorUserWhere(user.id), select: { id: true } })) return reply.code(400).send({ error: 'Connect an activity source or upload a Timeline export before collecting.' });
   try {
     return await withCollectorLock(user.id, () => startCollectorWorker(user.id));
   } catch (error) {
@@ -2340,26 +1960,34 @@ app.post('/api/logout', async (request, reply) => {
 app.post('/api/disconnect', async (request, reply) => {
   const user = await getSessionUser(request);
   if (!user) return reply.status(401).send({ error: 'Not authenticated' });
-
+  assertSameOrigin(request);
   const { provider } = request.body ?? {};
-  if (!provider) return reply.status(400).send({ error: 'provider required' });
-
+  if (!provider) return reply.code(400).send({ error: 'provider required' });
+  if (provider === 'google') return reply.code(409).send({ error: 'Google is a login method. Use Login methods in Settings; it cannot be disconnected as a collector.' });
   try {
-    const existing = await prisma.connectedAccount.findFirst({ where: { userId: user.id, provider } });
-    if (!existing) return reply.status(404).send({ error: 'Connected account not found' });
-
-    // Remove related records to avoid foreign-key constraint errors
-    await prisma.oAuthToken.deleteMany({ where: { connectedAccountId: existing.id } });
-    await prisma.cursor.deleteMany({ where: { connectedAccountId: existing.id } });
-    await prisma.googleDriveSource.deleteMany({ where: { connectedAccountId: existing.id } });
-    await prisma.emailBookmarkSettings.deleteMany({ where: { connectedAccountId: existing.id } });
-
-    await prisma.connectedAccount.delete({ where: { id: existing.id } });
-
-    return { ok: true };
-  } catch (err) {
-    request.log.error(err, 'Failed to disconnect provider');
-    return reply.status(500).send({ error: 'Disconnect failed' });
+    const result = await prisma.$transaction(async tx => {
+      // Serialize disconnects so two requests cannot each remove what they
+      // believe is the second-to-last login method.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+      const existing = await tx.connectedAccount.findFirst({ where: { userId: user.id, provider } });
+      if (!existing) return { status: 404, error: 'Connected account not found' };
+      const loginProviders = ['github', 'spotify'];
+      if (loginProviders.includes(provider)) {
+        const google = await tx.authIdentity.count({ where: { userId: user.id, provider: 'google' } });
+        const alternatives = await tx.connectedAccount.count({ where: { userId: user.id, status: 'active', provider: { in: loginProviders, not: provider } } });
+        if (!google && !alternatives) return { status: 409, error: 'Link another login method before disconnecting your last one.' };
+      }
+      await tx.oAuthToken.deleteMany({ where: { connectedAccountId: existing.id } });
+      await tx.cursor.deleteMany({ where: { connectedAccountId: existing.id } });
+      await tx.googleDriveSource.deleteMany({ where: { connectedAccountId: existing.id } });
+      await tx.emailBookmarkSettings.deleteMany({ where: { connectedAccountId: existing.id } });
+      await tx.connectedAccount.delete({ where: { id: existing.id } });
+      return { status: 200 };
+    });
+    return reply.code(result.status).send(result.error ? { error: result.error } : { ok: true });
+  } catch (error) {
+    request.log.error({ code: error.code }, 'Disconnect failed');
+    return reply.code(500).send({ error: 'Disconnect failed' });
   }
 });
 

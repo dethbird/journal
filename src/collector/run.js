@@ -11,7 +11,7 @@ import './sources/spotify.js';
 import './sources/steam.js';
 import './sources/timeline.js';
 import './sources/trello.js';
-import './sources/finance.js';
+import { collectorUserWhere, assertActiveSource } from './eligibility.js';
 import { runCollectorCycle } from './runner.js';
 import { listCollectors } from './registry.js';
 
@@ -24,13 +24,10 @@ export async function handleRun() {
   process.on('SIGINT', cancel);
   try {
     const selectedSource = process.env.COLLECTOR_SOURCE || null;
+    assertActiveSource(selectedSource);
     if (selectedSource && !listCollectors().some(item => item.source === selectedSource)) throw new Error('Unknown collector source');
     const users = await prisma.user.findMany({
-      where: process.env.USER_ID ? { id: process.env.USER_ID } : { OR: [
-        { connectedAccounts: { some: { status: 'active' } } },
-        { timelineUpload: { isNot: null } },
-        { trelloSettings: { is: { enabled: true } } },
-      ] }, select: { id: true },
+      where: collectorUserWhere(process.env.USER_ID), select: { id: true },
     });
     for (const user of users) {
       const runUser = () => withCollectorLock(user.id, async checkLock => {
@@ -87,7 +84,7 @@ export async function handleRun() {
 
 if (path.resolve(process.argv[1] ?? '') === entryFile) {
   handleRun().then(() => { process.exit(process.exitCode || 0); }).catch(error => {
-    console.error('[collector] Could not run collection:', error.name);
+    console.error('[collector] Could not run collection:', error.code === 'COLLECTOR_SOURCE_RETIRED' ? error.message : error.name);
     process.exit(1);
   });
 }

@@ -1,6 +1,4 @@
-import { registerDigest } from '../registry.js';
-
-const source = 'finance';
+// Inactive historical renderer, retained for a possible R2 Finance revival.
 
 /**
  * Build finance digest section from transaction events
@@ -99,12 +97,5 @@ export const buildFinanceSection = (events) => {
     sources,  // Array of individual source objects
   };
 };
-
-registerDigest({
-  source,
-  build: buildFinanceSection,
-});
-
-console.log(`[finance] Digest registered for source: ${source}`);
 
 export default buildFinanceSection;

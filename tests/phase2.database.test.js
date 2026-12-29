@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
+import pg from 'pg';
+import { PrismaClient } from '@prisma/client';
+import { migrateGoogleLoginOnly } from '../src/auth/migrateGoogleLogin.js';
+import { resolveGoogleUser, revokeLegacyGoogleGrant } from '../src/auth/googleLogin.js';
+import { collectorUserWhere } from '../src/collector/eligibility.js';
+
+test('Google identity migration and account ownership preserve history in PostgreSQL', { skip: !process.env.PHASE2_TEST_DATABASE_URL }, async t => {
+  const url = new URL(process.env.PHASE2_TEST_DATABASE_URL); url.searchParams.delete('schema');
+  const sql = new pg.Client({ connectionString: url.toString() }); await sql.connect();
+  const schema = `phase2_test_${crypto.randomBytes(8).toString('hex')}`;
+  let db;
+  t.after(async () => { await db?.$disconnect(); await sql.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await sql.end(); });
+  await sql.query(`CREATE SCHEMA "${schema}"`); await sql.query(`SET search_path TO "${schema}"`);
+  const { stdout } = await promisify(execFile)(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script']);
+  await sql.query(stdout); url.searchParams.set('schema', schema);
+  db = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  const alice = await db.user.create({ data: { email: 'alice@example.test' } });
+  const bob = await db.user.create({ data: { email: 'bob@example.test' } });
+  const account = await db.connectedAccount.create({ data: { userId: alice.id, provider: 'google', providerAccountId: '123456789012345678901' } });
+  const source = await db.googleDriveSource.create({ data: { connectedAccountId: account.id, sourceType: 'finance' } });
+  const event = await db.event.create({ data: { userId: alice.id, source: 'finance', eventType: 'transaction', externalId: 'fixture-finance', payload: {}, occurredAt: new Date() } });
+  const enrichment = await db.eventEnrichment.create({ data: { eventId: event.id, source: 'finance', data: {} } });
+  await db.oAuthToken.create({ data: { connectedAccountId: account.id, accessToken: 'fixture-access', refreshToken: 'fixture-refresh', tokenJson: { fixture: true } } });
+  const stats = await migrateGoogleLoginOnly(db);
+  assert.equal(stats.disabledDriveSources, 1);
+  assert.equal((await db.googleDriveSource.findUnique({ where: { id: source.id } })).enabled, false);
+  assert.equal((await db.connectedAccount.findUnique({ where: { id: account.id } })).status, 'retired');
+  assert.equal(await db.user.count(), 2); assert.equal(await db.event.count(), 1);
+  assert.equal((await db.eventEnrichment.findUnique({ where: { id: enrichment.id } })).eventId, event.id);
+  assert.equal(await db.oAuthToken.count(), 1); // Retained inactive until confirmed remote revocation.
+  await migrateGoogleLoginOnly(db); assert.equal(await db.authIdentity.count(), 1);
+  const returning = await resolveGoogleUser(db, { sub: account.providerAccountId, email: 'changed@example.test', name: 'Changed' });
+  assert.equal(returning.id, alice.id);
+  assert.equal(await db.user.count(), 2);
+  assert.equal(await db.user.count({ where: collectorUserWhere(alice.id) }), 0);
+  await db.timelineUpload.create({ data: { userId: alice.id, objectKey: `timeline/${alice.id}/timeline.json` } });
+  assert.equal(await db.user.count({ where: collectorUserWhere(alice.id) }), 1);
+  // Email-only matches cannot take over an existing account.
+  await assert.rejects(resolveGoogleUser(db, { sub: '222222222222222222222', email: bob.email }), /already exists/);
+  const linked = await resolveGoogleUser(db, { sub: '222222222222222222222', email: bob.email }, { linkUserId: bob.id });
+  assert.equal(linked.id, bob.id);
+  await assert.rejects(resolveGoogleUser(db, { sub: account.providerAccountId, email: alice.email }, { linkUserId: bob.id }), /another Journal/);
+  const created = await resolveGoogleUser(db, { sub: '333333333333333333333', email: 'new@example.test' });
+  assert.notEqual(created.id, alice.id); assert.equal(await db.oAuthToken.count(), 1);
+  const failed = await revokeLegacyGoogleGrant(db, alice.id, { request: async () => ({ ok: false }) });
+  assert.equal(failed.failed, 1); assert.equal(await db.oAuthToken.count(), 1);
+  const cleanup = await revokeLegacyGoogleGrant(db, alice.id, { request: async () => ({ ok: true }) });
+  assert.equal(cleanup.removed, 1); assert.equal(await db.oAuthToken.count(), 0);
+  assert.equal(await db.authIdentity.count(), 3); assert.equal(await db.event.count(), 1);
+  // Conflicting legacy subjects abort atomically and never reassign identities.
+  const duplicate = await db.connectedAccount.create({ data: { userId: bob.id, provider: 'google', providerAccountId: account.providerAccountId } });
+  await assert.rejects(migrateGoogleLoginOnly(db), /multiple Journal users|conflicts/);
+  await db.connectedAccount.delete({ where: { id: duplicate.id } });
+  const invalid = await db.connectedAccount.create({ data: { userId: bob.id, provider: 'google', providerAccountId: 'fallback@example.test' } });
+  await assert.rejects(migrateGoogleLoginOnly(db), /manual review/);
+  assert.equal((await db.connectedAccount.findUnique({ where: { id: invalid.id } })).status, 'active');
+});

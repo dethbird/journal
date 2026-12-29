@@ -27,7 +27,10 @@
     "pm2:monit": "pm2 monit",
     "pm2:status": "pm2 status",
     "test:timeline": "node --test tests/timeline*.test.js",
-    "timeline:migrate": "node scripts/migrate-timeline-r2.js"
+    "timeline:migrate": "node scripts/migrate-timeline-r2.js",
+    "test:phase2": "node --test tests/google*.test.js tests/phase2*.test.js",
+    "google:login-migrate": "node scripts/migrate-google-login-only.js",
+    "google:retire-grants": "node scripts/retire-google-grants.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
@@ -44,6 +47,7 @@
     "csv-parse": "^6.1.0",
     "dotenv": "^16.5.0",
     "fastify": "^4.28.1",
+    "google-auth-library": "^10.9.1",
     "gsap": "^3.14.2",
     "imapflow": "^1.0.0",
     "ioredis": "^5.8.2",

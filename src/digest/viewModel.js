@@ -5,7 +5,6 @@ import buildSpotifySection from './sections/spotify.js';
 import buildSteamSection from './sections/steam.js';
 import buildTimelineSection from './sections/timeline.js';
 import buildTrelloSection from './sections/trello.js';
-import buildFinanceSection from './sections/finance.js';
 
 const DEFAULT_RANGE_HOURS = Number(process.env.DIGEST_RANGE_HOURS ?? 24);
 
@@ -22,6 +21,7 @@ export const buildDigestViewModel = async ({ since = null, until = null, userId 
   const events = await prisma.event.findMany({
     where: {
       ...(userId ? { userId } : {}),
+      source: { not: 'finance' },
       occurredAt: { gte: start, lte: end },
     },
     orderBy: { occurredAt: 'asc' },
@@ -59,10 +59,7 @@ export const buildDigestViewModel = async ({ since = null, until = null, userId 
     const section = buildTrelloSection(grouped.get('trello'));
     if (section) sections.push(section);
   }
-  if (grouped.has('finance')) {
-    const section = buildFinanceSection(grouped.get('finance'));
-    if (section) sections.push(section);
-  }
+
 
   // Extract weather summary from timeline events for the window
   let weather = null;

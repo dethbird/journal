@@ -166,7 +166,7 @@ const LoginView = () => (
         </a>
         <a className="button is-light" href="/api/oauth/google/start" style={{ minWidth: '250px', justifyContent: 'flex-start', gap: '1rem' }}>
           <img src={googleIcon} alt="Google" className="section-icon" />
-          <span>Login with Google</span>
+          <span>Sign in with Google</span>
         </a>
       </div>
     </div>
@@ -249,6 +249,16 @@ function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Clear legacy digest payloads once when Finance is retired.
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem('finance-retired-v1')) {
+        clearDigestCache();
+        localStorage.setItem('finance-retired-v1', '1');
+      }
+    } catch { /* Browsing with storage disabled must still work. */ }
   }, []);
 
   // Fetch date range for calendar

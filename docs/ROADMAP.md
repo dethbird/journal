@@ -5,7 +5,8 @@ This roadmap records agreed direction and optional future ideas. A planned item 
 | Item | Status | Direction |
 | --- | --- | --- |
 | Timeline uploads through private R2 | Delivered | One current export per user, uploaded from the Journal screen and imported automatically |
-| Google login only; retire Drive and Finance | Phase 2, planned | Identity scopes only; stop Finance collection and hide its product surfaces while preserving stored history |
+| Google login only; retire Drive and Finance | Implemented | Identity scopes only; stop Finance collection and hide its product surfaces while preserving stored history |
+| Timeline map links and importer quality | Proposed | Clickable visit pins/endpoints, corrected archive ownership/display, then normalization and enrichment improvements |
 | Finance imports through private R2 | Parked, low priority | Consider only if the owner later wants Finance inside Journal again |
 
 ## Delivered: Timeline through R2
@@ -14,13 +15,19 @@ Timeline uses `timeline/<userId>/timeline.json` in a private bucket. Uploads rep
 
 Implementation and deployment details: [Timeline R2 migration](TIMELINE_R2_MIGRATION.md).
 
-## Next: Google login only
+## Delivered: Google login only
 
 The owner uses RocketMoney and does not need Journal's Finance feature. Deprecate Finance instead of maintaining Drive permissions for an unused collector.
 
-Deliver the [phase 2 plan](PHASE_2_GOOGLE_LOGIN_ONLY.md): keep Google sign-in with `openid email profile`, remove Drive/Picker endpoints and background token refresh, retire Finance UI and collection, migrate login identities without changing user IDs, and clean up legacy grants/tokens. Preserve existing Finance data and disabled source metadata.
+The [phase 2 implementation](PHASE_2_GOOGLE_LOGIN_ONLY.md) keeps Google sign-in with `openid email profile`, retires Drive/Picker endpoints and background token refresh, removes Finance UI and collection, and preserves user IDs through stable login identity mappings. Existing Finance history and disabled source metadata are retained. Grant retirement has explicit success/failure results and deletes inactive local tokens only after confirmed revocation.
 
-Phase 2 is complete when Google is an authentication method only and Journal has no active Google Drive dependency. It does not require a replacement Finance feature.
+Google is now an authentication method only and Journal has no active Google Drive dependency. A replacement Finance feature is not required.
+
+## Proposed: Timeline locations and map links
+
+The [Timeline location upgrade plan](TIMELINE_MAPS_AND_IMPORTER_IMPROVEMENTS.md) starts with clickable pins and location labels using coordinates/place IDs already stored in events. Correct the archive's user filter and mismatched display contract first. These browser map links need no Maps API key or extra Google OAuth permission.
+
+Follow with validated coordinates/numbers, better labels from available data, consistent local-day handling, an explicit historical-payload backfill, and enrichment work that can finish independently of imports. Embedded maps, full recorded routes, and external place-name lookup remain optional follow-ups.
 
 ## Future: Finance imports through R2
 
@@ -45,4 +52,4 @@ If Finance becomes useful again, restore it using manual statement uploads to pr
 3. The scope is small enough to support reliably without adding Google permissions or bank account connectivity.
 4. Ownership, statement validation, duplicate handling, interrupted imports, historical-data compatibility, and privacy are verified before enabling the UI.
 
-Historical reference: [legacy Finance migration guide](FINANCE_MIGRATION.md). Its Drive-based setup is deprecated and is not the design for a future revival.
+Reusable parser reference: `src/legacy/financeParsers.js` contains parser and legacy transaction-identity helpers without Drive/OAuth/database transport. Historical setup reference: [legacy Finance migration guide](FINANCE_MIGRATION.md). Its Drive-based setup is deprecated and is not the design for a future revival.
